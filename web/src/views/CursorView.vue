@@ -764,6 +764,7 @@ import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { cursorAPI } from '@/api'
 
 const notify = inject('notify', (msg, type) => alert(msg))
+const confirmOperation = inject('confirmOperation')
 
 const accounts = ref([])
 const loading = ref(false)
@@ -1030,7 +1031,15 @@ async function saveAccount() {
 }
 
 async function deleteAccount(acc) {
-  if (!confirm(`确定删除账号「${getAccountDisplayName(acc)}」吗？`)) return
+  const name = getAccountDisplayName(acc)
+  const confirmed = await requestOperationConfirm({
+    title: '删除账号',
+    message: `将永久删除 Cursor 账号「${name}」。`,
+    details: '此操作只会从 EasyLLM 中移除账号记录，且无法撤销。',
+    confirmText: '删除账号',
+    tone: 'danger',
+  })
+  if (!confirmed) return
   try {
     await cursorAPI.delete(acc.id)
     notify('账号已删除', 'success')
@@ -1055,7 +1064,15 @@ function toggleSelect(id) {
 }
 
 async function deleteSelected() {
-  if (!confirm(`确定删除选中的 ${selectedIds.value.length} 个账号吗？`)) return
+  const count = selectedIds.value.length
+  const confirmed = await requestOperationConfirm({
+    title: '批量删除账号',
+    message: `将永久删除选中的 ${count} 个 Cursor 账号。`,
+    details: '此操作无法撤销。',
+    confirmText: `删除 ${count} 个`,
+    tone: 'danger',
+  })
+  if (!confirmed) return
   try {
     await cursorAPI.deleteMany(selectedIds.value)
     notify(`已删除 ${selectedIds.value.length} 个账号`, 'success')
@@ -1064,6 +1081,11 @@ async function deleteSelected() {
   } catch (err) {
     notify('批量删除失败: ' + err.message, 'error')
   }
+}
+
+async function requestOperationConfirm(options) {
+  if (typeof confirmOperation !== 'function') return false
+  return await confirmOperation(options)
 }
 
 // ── Import Modal ─────────────────────────────────────────────────

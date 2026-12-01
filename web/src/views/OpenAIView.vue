@@ -1,5 +1,5 @@
 <template>
-  <div class="p-6 space-y-6">
+  <div class="flex min-h-full flex-col gap-6 p-6">
     <!-- Header -->
     <div class="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
       <div class="flex min-w-0 items-center gap-3">
@@ -10,6 +10,17 @@
         </div>
       </div>
       <div class="stable-actions">
+        <button
+          @click="detectLocalCodex"
+          :disabled="detectingLocalCodex"
+          class="btn btn-secondary header-action-btn"
+          title="读取本机 Codex CLI 当前使用的 OAuth 授权并导入"
+        >
+          <svg class="w-4 h-4" :class="detectingLocalCodex ? 'animate-spin' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h16M4 12h16M4 17h10"/>
+          </svg>
+          {{ detectingLocalCodex ? '读取 Codex 中...' : '读取本机 Codex' }}
+        </button>
         <button @click="showImportDialog = true" class="btn btn-secondary header-action-btn" title="导入账号">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
@@ -55,7 +66,7 @@
     </div>
 
     <!-- OAuth Accounts Tab -->
-    <div v-if="activeTab === 'oauth'">
+    <div v-if="activeTab === 'oauth'" class="flex flex-1 flex-col">
       <div v-if="loading" class="text-center py-12 text-gray-400">加载中...</div>
       <div v-else-if="oauthAccounts.length === 0" class="py-16 px-6 my-6 rounded-2xl border-2 border-dashed border-gray-800 bg-gray-900/20 text-center max-w-xl mx-auto">
         <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400">
@@ -64,8 +75,11 @@
           </svg>
         </div>
         <h3 class="text-base font-semibold text-white mb-2">暂无 OAuth 账号</h3>
-        <p class="text-sm text-gray-400 mb-6 max-w-md mx-auto leading-relaxed">支持通过浏览器一键登录获取 OAuth Token，或导入现有 CPA / Token 格式的 JSON 账号文件。</p>
+        <p class="text-sm text-gray-400 mb-6 max-w-md mx-auto leading-relaxed">支持读取本机 Codex 当前 OAuth 授权、通过浏览器登录，或导入现有 CPA / Token 格式的 JSON 账号文件。</p>
         <div class="flex items-center justify-center gap-3">
+          <button @click="detectLocalCodex" :disabled="detectingLocalCodex" class="btn btn-secondary">
+            {{ detectingLocalCodex ? '读取中...' : '读取本机 Codex' }}
+          </button>
           <button @click="openOAuthDialog" class="btn btn-primary">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
@@ -86,19 +100,27 @@
           <div v-if="quotaLastFetched" class="text-xs text-gray-500">
             配额更新于 {{ quotaLastFetched }}
           </div>
-          <div class="w-full overflow-x-auto pb-1 scrollbar-none">
+          <div class="account-toolbar-shell">
             <div class="account-toolbar account-toolbar--oauth">
             <div class="toolbar-section toolbar-section--search">
-              <input
-                v-model="searchQuery"
-                class="toolbar-input toolbar-search"
-                placeholder="搜索账号"
-                title="按账号标识或账号 ID 搜索"
-              />
+              <label class="toolbar-search-field">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+                  <circle cx="10.5" cy="10.5" r="6.5" />
+                  <path stroke-linecap="round" d="m16 16 4 4" />
+                </svg>
+                <input
+                  v-model="searchQuery"
+                  class="toolbar-input toolbar-search"
+                  placeholder="搜索邮箱或账号 ID"
+                  aria-label="搜索 OAuth 账号"
+                  title="按账号标识或账号 ID 搜索"
+                />
+              </label>
               <select
                 v-model="planGroupFilter"
                 @change="setPlanGroupFilter(planGroupFilter)"
                 class="toolbar-select toolbar-select--plan"
+                aria-label="账号类型"
                 title="账号类型"
               >
                 <option v-for="group in planGroups" :key="group.id" :value="group.id">
@@ -109,6 +131,7 @@
                 v-model="workspaceFilter"
                 @change="setWorkspaceFilter(workspaceFilter)"
                 class="toolbar-select toolbar-select--workspace"
+                aria-label="工作区"
                 title="按 Workspace ID 过滤账号"
               >
                 <option v-for="option in workspaceFilterOptions" :key="option.id" :value="option.id">
@@ -119,6 +142,7 @@
                 v-model="accountSortMode"
                 @change="setAccountSortMode(accountSortMode)"
                 class="toolbar-select toolbar-select--sort"
+                aria-label="账号排序"
                 title="排序"
               >
                 <option v-for="option in accountSortOptions" :key="option.id" :value="option.id">
@@ -128,9 +152,10 @@
               <select
                 v-model="quotaFilter"
                 class="toolbar-select toolbar-select--quota"
+                aria-label="配额状态"
                 title="按上次配额查询结果过滤账号"
               >
-                <option value="all">全部</option>
+                <option value="all">全部状态</option>
                 <option value="200">200（成功）</option>
                 <option value="401">401（失效/未授权）</option>
                 <option value="403">403（其他禁止/地区受限）</option>
@@ -141,11 +166,13 @@
               </select>
             </div>
 
+            <div class="toolbar-control-row">
             <div class="toolbar-section toolbar-section--view">
               <button
                 @click="toggleAccountLayout"
-                class="toolbar-btn toolbar-btn--layout"
-                :class="accountLayout === 'dense' ? 'bg-blue-600/20 hover:bg-blue-600/30 border-blue-500/40 text-blue-200' : 'bg-gray-800 hover:bg-gray-700 border-gray-700 text-gray-300'"
+                class="toolbar-btn toolbar-btn-neutral toolbar-btn--layout"
+                :class="{ 'toolbar-btn--active': accountLayout === 'dense' }"
+                :aria-pressed="accountLayout === 'dense'"
                 :title="accountLayout === 'dense' ? '当前为紧凑布局：点击切换标准布局' : '当前为标准布局：点击切换紧凑布局'"
                 aria-label="切换账号列表布局"
               >
@@ -158,6 +185,7 @@
                 @click="toggleAccountPrivacy"
                 class="toolbar-btn toolbar-btn--layout toolbar-btn--privacy"
                 :class="hideAccountEmails ? 'toolbar-btn--privacy-on' : 'toolbar-btn--privacy-off'"
+                :aria-pressed="hideAccountEmails"
                 :title="hideAccountEmails ? '隐私模式已开启：点击显示邮箱' : '隐私模式：点击隐藏账号邮箱'"
                 aria-label="切换账号邮箱隐私显示"
               >
@@ -182,7 +210,7 @@
                 <svg class="w-3.5 h-3.5" :class="refreshingAllTokens ? 'animate-spin' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
                 </svg>
-                {{ refreshingAllTokens ? '刷新中' : '刷新Token' }}
+                {{ refreshingAllTokens ? '刷新中' : '刷新 Token' }}
               </button>
               <button
                 @click="fetchAllQuotas"
@@ -227,8 +255,8 @@
               >
                 清空
               </button>
-              <div v-if="filteredOAuthAccounts.length > 0" class="toolbar-status">
-                已选 {{ selectedOAuthIds.length }}
+              <div v-if="filteredOAuthAccounts.length > 0" class="toolbar-status" role="status" aria-live="polite">
+                已选 <span class="toolbar-status-count">{{ selectedOAuthIds.length }}</span>
               </div>
               <button
                 v-if="selectedOAuthIds.length > 0"
@@ -239,6 +267,7 @@
               >
                 {{ bulkDeleting ? '删除中' : `删除 ${selectedOAuthIds.length}` }}
               </button>
+            </div>
             </div>
           </div>
         </div>
@@ -465,7 +494,7 @@
     </div>
 
     <!-- API Accounts Tab -->
-    <div v-if="activeTab === 'api'">
+    <div v-if="activeTab === 'api'" class="flex flex-1 flex-col">
       <div v-if="apiAccounts.length === 0" class="py-16 px-6 my-6 rounded-2xl border-2 border-dashed border-gray-800 bg-gray-900/20 text-center max-w-xl mx-auto">
         <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
           <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -482,21 +511,30 @@
         </button>
       </div>
       <template v-else>
-        <div class="w-full overflow-x-auto pb-1 scrollbar-none">
-          <div class="account-toolbar account-toolbar--api mb-3">
+        <div class="account-toolbar-shell mb-3">
+          <div class="account-toolbar account-toolbar--api">
             <div class="toolbar-section toolbar-section--search">
-              <input
-                v-model="apiSearchQuery"
-                class="toolbar-input toolbar-search"
-                placeholder="搜索 API"
-                title="按 provider、model、base URL 搜索 API 账号"
-              />
+              <label class="toolbar-search-field">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+                  <circle cx="10.5" cy="10.5" r="6.5" />
+                  <path stroke-linecap="round" d="m16 16 4 4" />
+                </svg>
+                <input
+                  v-model="apiSearchQuery"
+                  class="toolbar-input toolbar-search"
+                  placeholder="搜索服务商、模型或地址"
+                  aria-label="搜索 API 账号"
+                  title="按 provider、model、base URL 搜索 API 账号"
+                />
+              </label>
             </div>
+            <div class="toolbar-control-row">
             <div class="toolbar-section toolbar-section--view">
               <button
                 @click="toggleAccountLayout"
-                class="toolbar-btn toolbar-btn--layout"
-                :class="accountLayout === 'dense' ? 'bg-blue-600/20 hover:bg-blue-600/30 border-blue-500/40 text-blue-200' : 'bg-gray-800 hover:bg-gray-700 border-gray-700 text-gray-300'"
+                class="toolbar-btn toolbar-btn-neutral toolbar-btn--layout"
+                :class="{ 'toolbar-btn--active': accountLayout === 'dense' }"
+                :aria-pressed="accountLayout === 'dense'"
                 :title="accountLayout === 'dense' ? '当前为紧凑布局：点击切换标准布局' : '当前为标准布局：点击切换紧凑布局'"
                 aria-label="切换账号列表布局"
               >
@@ -525,8 +563,8 @@
               >
                 清空
               </button>
-              <div class="toolbar-status">
-                已选 {{ selectedAPIIds.length }}
+              <div class="toolbar-status" role="status" aria-live="polite">
+                已选 <span class="toolbar-status-count">{{ selectedAPIIds.length }}</span>
               </div>
               <button
                 v-if="selectedAPIIds.length > 0"
@@ -537,6 +575,7 @@
               >
                 {{ bulkDeleting ? '删除中' : `删除 ${selectedAPIIds.length}` }}
               </button>
+            </div>
             </div>
           </div>
         </div>
@@ -1065,7 +1104,7 @@
                 {{ m.label }}
               </button>
             </div>
-            <input v-model="apiForm.model" list="supported-codex-models" class="input w-full" placeholder="e.g. gpt-6-astra"/>
+            <input v-model="apiForm.model" list="supported-codex-models" class="input w-full" placeholder="e.g. gpt-6.2-astra"/>
             <datalist id="supported-codex-models">
               <option v-for="m in supportedCodexModels" :key="m.id" :value="m.id">{{ m.label }} ({{ m.desc }})</option>
             </datalist>
@@ -1347,9 +1386,9 @@
               <div class="flex items-center justify-between mb-2">
                 <div class="flex items-center gap-1.5">
                   <span class="text-xs font-semibold text-gray-300">支持模型</span>
-                  <span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-medium">GPT-6 & GPT-5.6</span>
+                  <span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-medium">GPT-6.2 / GPT-6</span>
                 </div>
-                <span class="text-[11px] text-gray-500">支持全部 GPT-6 / GPT-5.6 系列模型</span>
+                <span class="text-[11px] text-gray-500">模型是否可用取决于上游和账号权限</span>
               </div>
               <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
                 <div
@@ -1724,6 +1763,7 @@ const pageTitle = computed(() => 'OpenAI / Codex 管理')
 const pageSubtitle = computed(() => '管理 OpenAI OAuth 账号及 Codex API 配置')
 const accounts = ref([])
 const loading = ref(false)
+const detectingLocalCodex = ref(false)
 const activeTab = ref('oauth')
 
 // Proxy endpoints
@@ -1840,13 +1880,29 @@ const providerDisplayNames = {
   openai: 'OpenAI'
 }
 
-const supportedCodexModels = [
+const fallbackCodexModels = [
+  { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', desc: '旗舰推荐', badgeColor: 'bg-purple-400' },
+  { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', desc: 'GPT-6.2 主力', badgeColor: 'bg-blue-400' },
   { id: 'gpt-6-astra', label: 'GPT-6 Astra', desc: '超强旗舰', badgeColor: 'bg-purple-400' },
+  { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', desc: '主力模型', badgeColor: 'bg-blue-400' },
+  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', desc: '平衡模型', badgeColor: 'bg-emerald-400' },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna', desc: '快速高效', badgeColor: 'bg-indigo-400' },
-  { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', desc: '旗舰推理', badgeColor: 'bg-amber-400' },
-  { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra', desc: '全能平衡', badgeColor: 'bg-emerald-400' },
-  { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', desc: '极速响应', badgeColor: 'bg-cyan-400' },
 ]
+const cachedCodexModels = ref([])
+const supportedCodexModels = computed(() => cachedCodexModels.value.length ? cachedCodexModels.value : fallbackCodexModels)
+async function loadCachedCodexModels() {
+  try {
+    const data = await openaiAPI.getAvailableModels()
+    if (Array.isArray(data.models)) {
+      cachedCodexModels.value = data.models.map(model => ({
+        ...model, desc: '本机 Codex 缓存', badgeColor: 'bg-blue-400',
+      }))
+    }
+  } catch {
+    // The bundled examples remain available if the local cache is unavailable.
+  }
+}
+onMounted(loadCachedCodexModels)
 
 const showServiceConfigDialog = ref(false)
 const savingServiceConfig = ref(false)
@@ -1959,7 +2015,7 @@ const workspaceFilterOptions = computed(() => {
       label: `${shortWorkspaceID(id)}（${count}）`
     }))
   return [
-    { id: 'all', label: `全部 Workspace（${oauthAccounts.value.length}）` },
+    { id: 'all', label: `全部工作区（${oauthAccounts.value.length}）` },
     ...options
   ]
 })
@@ -2550,6 +2606,20 @@ async function loadAccounts() {
     showToast('加载账号失败: ' + e.message, 'error')
   } finally {
     loading.value = false
+  }
+}
+
+async function detectLocalCodex() {
+  if (detectingLocalCodex.value) return
+  detectingLocalCodex.value = true
+  try {
+    const res = await openaiAPI.detectLocalCodex()
+    await Promise.all([loadAccounts(), loadServiceConfig(), loadLocalAccess()])
+    showToast(res.message || '已读取本机 Codex 授权', 'success')
+  } catch (e) {
+    showToast('读取本机 Codex 授权失败: ' + e.message, 'error')
+  } finally {
+    detectingLocalCodex.value = false
   }
 }
 
@@ -4824,282 +4894,168 @@ onBeforeUnmount(() => {
 .stable-actions {
   @apply flex w-full flex-wrap items-center gap-1.5 overflow-visible xl:w-auto xl:justify-end;
 }
+.account-toolbar-shell {
+  @apply min-w-0 rounded-xl border p-3;
+  container-type: inline-size;
+  background: var(--app-surface);
+  border-color: var(--app-border-soft);
+}
 .account-toolbar {
-  @apply grid w-full items-center gap-1.5 overflow-visible;
-  grid-template-columns: auto minmax(128px, 1fr) auto auto auto;
+  @apply grid w-full min-w-0 gap-3;
 }
-.account-toolbar--oauth {
-  display: grid !important;
-  grid-template-columns: minmax(520px, 1fr) auto auto auto;
+.account-toolbar--api {
+  grid-template-columns: minmax(200px, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 1080px;
-  overflow: visible;
-  white-space: nowrap;
 }
-.account-toolbar--oauth .toolbar-section {
-  @apply flex min-w-0 items-center gap-1.5 flex-nowrap;
-}
-.account-toolbar--oauth .toolbar-btn {
-  @apply px-2;
-}
-.account-toolbar--oauth .toolbar-btn--layout,
-.account-toolbar--oauth .toolbar-btn--select {
-  @apply min-w-[62px];
-}
-.account-toolbar--oauth .toolbar-section--actions,
-.account-toolbar--oauth .toolbar-section--selection {
-  @apply justify-end;
-}
-.account-toolbar--oauth .toolbar-section--view {
-  display: grid;
-  grid-template-columns: repeat(2, 68px);
-  gap: 6px;
-}
-.account-toolbar--oauth .toolbar-section--view .toolbar-btn {
-  width: 100%;
-  height: 40px;
-  min-height: 40px;
-  max-height: 40px;
+.toolbar-section {
+  @apply flex min-w-0 flex-wrap items-center gap-2;
 }
 .account-toolbar--oauth .toolbar-section--search {
   display: grid;
-  grid-template-columns: minmax(116px, 1fr) 88px 132px 104px 74px;
-  gap: 6px;
+  grid-template-columns: minmax(180px, 1.5fr) minmax(104px, .8fr) minmax(160px, 1.1fr) minmax(128px, .9fr) minmax(116px, .8fr);
 }
-.account-toolbar--api {
-  grid-template-columns: minmax(160px, 1fr) auto auto;
+.account-toolbar--api .toolbar-section--search {
+  display: block;
 }
-.toolbar-section {
-  @apply flex min-w-0 items-center gap-1.5;
+.toolbar-control-row {
+  @apply flex min-w-0 flex-wrap items-center gap-3 border-t pt-3;
+  border-color: var(--app-border-soft);
 }
-.toolbar-section--actions,
-.toolbar-section--view,
-.toolbar-section--filter {
-  @apply flex-nowrap;
+.account-toolbar--api .toolbar-control-row {
+  @apply border-t-0 pt-0;
 }
-.toolbar-section--search {
-  @apply min-w-0;
+.toolbar-section--actions {
+  @apply border-l pl-3;
+  border-color: var(--app-border-soft);
 }
 .toolbar-section--selection {
-  @apply justify-end;
+  @apply ml-auto;
 }
 .stable-actions > *,
 .toolbar-section > * {
   @apply whitespace-nowrap;
 }
 .toolbar-btn {
-  @apply inline-flex h-8 min-w-[50px] shrink-0 items-center justify-center gap-1 rounded-md border px-2 text-[11px] font-medium leading-none transition-colors disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap;
+  @apply inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium leading-none transition-colors disabled:cursor-not-allowed disabled:opacity-40;
   appearance: none;
   box-sizing: border-box;
-  outline: none;
 }
-.toolbar-btn:focus,
-.toolbar-btn:active {
-  outline: none;
+.toolbar-btn:focus-visible,
+.toolbar-input:focus-visible,
+.toolbar-select:focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: 2px;
 }
-.toolbar-btn:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--app-accent-soft);
-}
-.toolbar-btn--layout,
-.toolbar-btn--select {
-  @apply min-w-[62px];
-}
-.toolbar-btn--privacy {
-  width: 68px;
-  min-width: 68px;
-  max-width: 68px;
-  height: 40px;
-  min-height: 40px;
-  max-height: 40px;
-  padding-top: 0;
-  padding-bottom: 0;
-  border-width: 1px;
-  border-style: solid;
-  line-height: 1;
-  box-shadow: none;
-}
-.toolbar-btn--privacy svg {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 14px;
-}
-.toolbar-btn--privacy-on {
-  background: rgba(2, 132, 199, 0.2);
-  border-color: rgba(14, 165, 233, 0.4);
-  color: #bae6fd;
-}
-.toolbar-btn--privacy-on:hover {
-  background: rgba(2, 132, 199, 0.3);
-}
+.toolbar-btn-neutral,
 .toolbar-btn--privacy-off {
-  background: #1f2937;
-  border-color: #374151;
-  color: #d1d5db;
-}
-.toolbar-btn--privacy-off:hover {
-  background: #374151;
-}
-.toolbar-btn--privacy:active,
-.toolbar-btn--privacy:focus {
-  height: 40px;
-  min-height: 40px;
-  max-height: 40px;
-  outline: none;
-}
-.toolbar-btn--privacy:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--app-accent-soft);
-}
-.toolbar-btn-neutral {
   background: var(--app-control-bg);
   border-color: var(--app-border);
   color: var(--app-text-secondary);
 }
-.toolbar-btn-neutral:hover {
+.toolbar-btn-neutral:hover,
+.toolbar-btn--privacy-off:hover {
   background: var(--app-control-hover-bg);
   color: var(--app-text);
 }
+.toolbar-btn--active,
+.toolbar-btn--privacy-on {
+  background: var(--app-accent-tint);
+  border-color: var(--app-accent-soft);
+  color: var(--app-accent);
+}
+.toolbar-btn--active:hover,
+.toolbar-btn--privacy-on:hover {
+  background: var(--app-control-active-bg);
+}
 .toolbar-btn-success {
-  border-color: rgba(52, 199, 89, 0.34);
-  background: rgba(52, 199, 89, 0.14);
-  color: var(--app-success);
+  background: var(--app-control-bg);
+  border-color: var(--app-border);
+  color: var(--app-text-secondary);
 }
 .toolbar-btn-success:hover {
-  background: rgba(52, 199, 89, 0.22);
+  background: var(--app-control-hover-bg);
+  color: var(--app-text);
 }
 .toolbar-btn-danger {
-  border-color: rgba(255, 59, 48, 0.34);
-  background: rgba(255, 59, 48, 0.12);
+  border-color: rgba(255, 59, 48, .3);
+  background: rgba(255, 59, 48, .08);
   color: var(--app-danger);
 }
 .toolbar-btn-danger:hover {
-  background: rgba(255, 59, 48, 0.2);
+  background: rgba(255, 59, 48, .16);
 }
-.toolbar-icon-btn {
-  @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border text-xs transition-colors;
-  background: var(--app-control-bg);
-  border-color: var(--app-border);
-  color: var(--app-text-secondary);
+.toolbar-search-field {
+  @apply relative block min-w-0;
 }
-.toolbar-icon-btn:hover {
-  background: var(--app-control-hover-bg);
-  color: var(--app-text);
+.toolbar-search-field > svg {
+  @apply pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2;
+  color: var(--app-text-muted);
 }
 .toolbar-input,
 .toolbar-select {
-  @apply h-8 rounded-md border px-2 text-[11px] transition-colors focus:outline-none;
-  background: var(--app-control-bg);
+  @apply h-9 w-full min-w-0 rounded-lg border px-3 text-xs transition-colors;
+  background-color: var(--app-control-bg);
   border-color: var(--app-border);
   color: var(--app-text);
+  font-weight: 400;
 }
 .toolbar-input:focus,
 .toolbar-select:focus {
   border-color: var(--app-accent);
 }
-.toolbar-input {
-  color: var(--app-text);
-}
 .toolbar-input::placeholder {
-  color: var(--app-text-faint);
-}
-.toolbar-search {
-  @apply w-full min-w-[116px];
-}
-.account-toolbar--oauth .toolbar-search {
-  @apply w-full min-w-[116px] max-w-none;
-}
-.toolbar-select {
-  @apply w-[86px] min-w-[86px] max-w-[86px] shrink-0 truncate;
-}
-.toolbar-select--group {
-  @apply w-[112px] min-w-[112px] max-w-[160px];
-}
-.toolbar-select--plan {
-  @apply w-[78px] min-w-[78px] max-w-[84px];
-}
-.toolbar-select--workspace {
-  @apply w-[128px] min-w-[112px] max-w-[144px];
-}
-.toolbar-select--sort {
-  @apply w-[96px] min-w-[96px] max-w-[104px];
-}
-.toolbar-select--quota {
-  @apply w-[68px] min-w-[68px] max-w-[68px];
-}
-.toolbar-status {
-  @apply inline-flex h-8 shrink-0 items-center justify-center rounded-md border px-2 text-[11px] font-medium whitespace-nowrap;
-  background: var(--app-control-bg);
-  border-color: var(--app-border);
   color: var(--app-text-muted);
 }
-@media (max-width: 1420px) {
-  .account-toolbar--oauth {
-    grid-template-columns: minmax(520px, 1fr) auto auto auto;
-  }
+.toolbar-search {
+  @apply pl-9;
 }
-@media (max-width: 1080px) {
-  .account-toolbar,
+.toolbar-select {
+  @apply truncate pr-8;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px;
+}
+.toolbar-status {
+  @apply inline-flex h-9 shrink-0 items-center gap-1.5 px-1 text-xs whitespace-nowrap;
+  color: var(--app-text-muted);
+}
+.toolbar-status-count {
+  @apply inline-flex min-w-6 items-center justify-center rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums;
+  background: var(--app-control-bg);
+  color: var(--app-text-secondary);
+}
+@container (max-width: 760px) {
+  .account-toolbar--oauth .toolbar-section--search {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .account-toolbar--oauth .toolbar-search-field {
+    grid-column: 1 / -1;
+  }
   .account-toolbar--api {
     grid-template-columns: minmax(0, 1fr);
   }
-  .account-toolbar--oauth {
-    grid-template-columns: minmax(520px, 1fr) auto auto auto;
+  .account-toolbar--api .toolbar-control-row {
+    @apply border-t pt-3;
   }
-  .toolbar-section {
-    @apply flex-wrap justify-start;
-  }
-  .account-toolbar--oauth .toolbar-section {
-    @apply flex-nowrap;
-  }
+}
+@container (max-width: 520px) {
   .account-toolbar--oauth .toolbar-section--search {
-    display: grid;
-    grid-template-columns: minmax(116px, 1fr) 88px 132px 104px 74px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .account-toolbar--oauth .toolbar-section--view,
-  .account-toolbar--oauth .toolbar-section--actions,
-  .account-toolbar--oauth .toolbar-section--selection {
-    @apply justify-end;
-  }
-  .account-toolbar--oauth .toolbar-section--view {
-    display: grid;
-    grid-template-columns: repeat(2, 68px);
-  }
-  .toolbar-section--search .toolbar-search {
-    @apply max-w-none;
-  }
-  .account-toolbar--oauth .toolbar-search {
-    @apply w-full max-w-none;
+  .toolbar-section--selection {
+    @apply ml-0 w-full border-t pt-3;
+    border-color: var(--app-border-soft);
   }
 }
-
-.account-toolbar--oauth :is(.toolbar-input, .toolbar-select) {
-  width: 100%;
-  min-width: 0;
-  max-width: none;
-}
-.account-toolbar--oauth :is(.toolbar-btn, .toolbar-input, .toolbar-select, .toolbar-status) {
-  box-sizing: border-box;
-  height: 40px;
-  min-height: 40px;
-  max-height: 40px;
-  line-height: 1;
-  vertical-align: middle;
-}
-.account-toolbar--oauth .toolbar-status {
-  min-width: 64px;
-}
-.account-toolbar--oauth .toolbar-search {
-  min-width: 0;
-}
-.account-toolbar--oauth .toolbar-select--plan {
-  min-width: 0;
-}
-.account-toolbar--oauth .toolbar-select--quota {
-  min-width: 0;
-}
-.account-toolbar--oauth .toolbar-status {
-  justify-content: center;
+@container (max-width: 360px) {
+  .account-toolbar--oauth .toolbar-section--search {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .toolbar-section--actions {
+    @apply w-full border-l-0 pl-0;
+  }
 }
 .stable-tabs {
   @apply flex w-full max-w-full gap-1 overflow-x-auto rounded-lg border p-1 sm:w-fit;
@@ -5704,7 +5660,7 @@ onBeforeUnmount(() => {
   @apply px-2.5 py-1.5 text-xs;
 }
 .pagination-bar {
-  @apply mt-6 flex flex-wrap items-center justify-center gap-2 text-sm;
+  @apply mt-auto flex shrink-0 flex-wrap items-center justify-center gap-2 pt-6 text-sm;
 }
 .pagination-page-size {
   @apply inline-flex h-8 items-center gap-2 rounded-lg border px-2 text-xs;

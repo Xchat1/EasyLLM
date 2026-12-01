@@ -15,8 +15,11 @@ EasyLLM/
 │   ├── PROJECT_STRUCTURE.md     # 项目结构（本文件）
 │   └── USAGE.md                 # 使用指南
 ├── internal/
+│   ├── antigravity/             # Antigravity OAuth、配额查询与 agy CLI 切号
+│   ├── cursor/                  # Cursor 凭据、用量查询与本地 IDE 切号
 │   ├── handlers/                # HTTP Handler 与业务编排
 │   ├── httputil/                # 出站 HTTP Client、重试和网络错误判断
+│   ├── kiro/                    # Kiro Social/IdC Token 续期、Credit 配额与 SSO 缓存切号
 │   ├── models/                  # 数据模型与响应结构
 │   ├── openai/                  # OAuth、配额、本地 Codex 配置写入
 │   ├── proxy/                   # 代理池、Relay 协议转换、WebSocket
@@ -58,6 +61,9 @@ EasyLLM/
 │   │   │   └── runtime.js       # 本机服务 URL 工具函数
 │   │   ├── router/              # 路由
 │   │   └── views/               # 页面
+│   │       ├── AntigravityView.vue  # Antigravity 渠道管理页
+│   │       ├── CursorView.vue       # Cursor 渠道管理页
+│   │       ├── KiroView.vue         # Kiro 渠道管理页
 │   │       ├── RelayConfigView.vue  # Relay 配置页
 │   │       └── ...
 │   └── dist/                    # 前端构建产物
@@ -96,6 +102,11 @@ DELETE /api/v1/relay/usage/history 清空 Relay 最近调用记录
 POST /api/v1/relay/inject-codex 注入 ~/.codex/config.toml
 POST /api/v1/relay/sessions/clear 清空会话历史
 GET  /api/v1/relay/sessions/stats 会话统计
+
+GET  /api/v1/kiro/accounts        Kiro 账号列表
+POST /api/v1/kiro/detect-local    扫描本地 ~/.aws/sso/cache/kiro-auth-token.json
+POST /api/v1/kiro/accounts/:id/activate 切换并写入本地 Kiro SSO 缓存
+POST /api/v1/kiro/accounts/:id/refresh  刷新单个 Kiro 账号 Token 与 Credit 配额
 ```
 
 ## 运行产物

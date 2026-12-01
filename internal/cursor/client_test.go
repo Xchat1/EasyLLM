@@ -40,3 +40,18 @@ func TestBuildAuthCookie(t *testing.T) {
 		t.Fatalf("expected cookie with user_xyz, got %s", c3)
 	}
 }
+
+func TestParseUsageSummaryRequiresPlan(t *testing.T) {
+	for _, body := range []string{`{}`, `{"individualUsage":{}}`, `{"individualUsage":{"plan":null}}`} {
+		if _, err := parseUsageSummary([]byte(body)); err == nil {
+			t.Errorf("expected unsupported summary %s to fail", body)
+		}
+	}
+	summary, err := parseUsageSummary([]byte(`{"individualUsage":{"plan":{"enabled":true,"used":25,"limit":100,"remaining":75}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.IndividualUsage.Plan.Remaining != 75 {
+		t.Fatalf("remaining = %d, want 75", summary.IndividualUsage.Plan.Remaining)
+	}
+}

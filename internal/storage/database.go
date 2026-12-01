@@ -65,6 +65,7 @@ func AutoMigrate() error {
 		&models.CodexAccount{},
 		&models.AntigravityAccount{},
 		&models.CursorAccount{},
+		&models.KiroAccount{},
 		&models.AppSettings{},
 	)
 }

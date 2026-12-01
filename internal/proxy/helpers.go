@@ -1,9 +1,11 @@
 package proxy
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 )
@@ -166,7 +168,7 @@ func buildPromptFromMessages(v interface{}) string {
 			continue
 		}
 		role, _ := obj["role"].(string)
-		content, _ := obj["content"].(string)
+		content := extractMessageContentText(obj["content"])
 		role = strings.TrimSpace(role)
 		content = strings.TrimSpace(content)
 		if content == "" {
@@ -181,6 +183,85 @@ func buildPromptFromMessages(v interface{}) string {
 		b.WriteString("\n")
 	}
 	return strings.TrimSpace(b.String())
+}
+
+func extractMessageContentText(v interface{}) string {
+	switch c := v.(type) {
+	case string:
+		return c
+	case []interface{}:
+		var parts []string
+		for _, item := range c {
+			if m, ok := item.(map[string]interface{}); ok {
+				if text, ok := m["text"].(string); ok && text != "" {
+					parts = append(parts, text)
+				}
+			} else if s, ok := item.(string); ok && s != "" {
+				parts = append(parts, s)
+			}
+		}
+		return strings.Join(parts, "\n")
+	default:
+		return ""
+	}
+}
+
+// extractCompletedResponseFromSSE reads a Responses API SSE stream and returns the
+// final response object JSON when streaming was force-enabled for a non-streaming client.
+func extractCompletedResponseFromSSE(r io.Reader) ([]byte, bool) {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+	var lastResp map[string]interface{}
+	var textBuilder strings.Builder
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data: "))
+		if data == "[DONE]" {
+			break
+		}
+		var evt map[string]interface{}
+		if err := json.Unmarshal([]byte(data), &evt); err != nil {
+			continue
+		}
+		if resp, ok := evt["response"].(map[string]interface{}); ok && resp != nil {
+			lastResp = resp
+		}
+		if evt["type"] == "response.output_text.delta" {
+			if delta, ok := evt["delta"].(string); ok {
+				textBuilder.WriteString(delta)
+			}
+		}
+	}
+	if lastResp != nil {
+		if out, err := json.Marshal(lastResp); err == nil {
+			return out, true
+		}
+	}
+	if textBuilder.Len() > 0 {
+		fallback := map[string]interface{}{
+			"object": "response",
+			"status": "completed",
+			"output": []interface{}{
+				map[string]interface{}{
+					"type": "message",
+					"role": "assistant",
+					"content": []interface{}{
+						map[string]interface{}{
+							"type": "output_text",
+							"text": textBuilder.String(),
+						},
+					},
+				},
+			},
+		}
+		if out, err := json.Marshal(fallback); err == nil {
+			return out, true
+		}
+	}
+	return nil, false
 }
 
 // extractOutputTextFromResponsesEvent extracts output text from a Codex Responses SSE event.

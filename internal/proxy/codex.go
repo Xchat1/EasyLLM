@@ -176,7 +176,7 @@ func (p *CodexProxy) GetPoolStatus() *models.CodexPoolStatus {
 	var totalRequests int64
 	for _, e := range p.pool {
 		if e.requests != nil {
-			totalRequests += *e.requests
+			totalRequests += atomic.LoadInt64(e.requests)
 		}
 	}
 
@@ -184,7 +184,7 @@ func (p *CodexProxy) GetPoolStatus() *models.CodexPoolStatus {
 	for i, e := range p.pool {
 		cnt := int64(0)
 		if e.requests != nil {
-			cnt = *e.requests
+			cnt = atomic.LoadInt64(e.requests)
 		}
 		accts[i] = models.CodexAccount{
 			ID:           e.id,
@@ -437,6 +437,21 @@ func (p *CodexProxy) markPoolEntryUsageLimited(entry *poolEntry, body []byte) {
 	_ = p.openaiDB.Save(acc)
 }
 
+// entryAuth safely reads the mutable auth fields of a poolEntry under RLock.
+func (p *CodexProxy) entryAuth(entry *poolEntry) (accessToken, chatgptAccountID string) {
+	if entry == nil {
+		return "", ""
+	}
+	if p == nil {
+		return entry.accessToken, entry.chatgptAccountID
+	}
+	p.mu.RLock()
+	accessToken = entry.accessToken
+	chatgptAccountID = entry.chatgptAccountID
+	p.mu.RUnlock()
+	return accessToken, chatgptAccountID
+}
+
 // refreshPoolEntryToken 尝试用 refresh_token 刷新池中 OAuth 账号，成功则更新内存中的 access_token。
 func (p *CodexProxy) refreshPoolEntryToken(entry *poolEntry) bool {
 	if p == nil || entry == nil || p.openaiDB == nil || entry.source != "openai" {
@@ -451,8 +466,9 @@ func (p *CodexProxy) refreshPoolEntryToken(entry *poolEntry) bool {
 		return false
 	}
 
-	oldToken := entry.accessToken
-	account.AccessToken = stringPtr(tokenResp.AccessToken)
+	oldToken, _ := p.entryAuth(entry)
+	newToken := strings.TrimSpace(tokenResp.AccessToken)
+	account.AccessToken = stringPtr(newToken)
 	if tokenResp.RefreshToken != "" {
 		account.RefreshToken = stringPtr(tokenResp.RefreshToken)
 	}
@@ -473,13 +489,37 @@ func (p *CodexProxy) refreshPoolEntryToken(entry *poolEntry) bool {
 		return false
 	}
 
-	p.mu.Lock()
-	entry.accessToken = tokenResp.AccessToken
+	newAccountID := ""
 	if account.ChatGPTAccountID != nil {
-		entry.chatgptAccountID = strings.TrimSpace(*account.ChatGPTAccountID)
+		newAccountID = strings.TrimSpace(*account.ChatGPTAccountID)
 	}
-	delete(p.tokenIndex, oldToken)
-	p.tokenIndex[entry.accessToken] = entry
+
+	p.mu.Lock()
+	if oldToken != "" {
+		delete(p.tokenIndex, oldToken)
+	}
+	if entry.accessToken != "" {
+		delete(p.tokenIndex, entry.accessToken)
+	}
+	entry.accessToken = newToken
+	if newAccountID != "" {
+		entry.chatgptAccountID = newAccountID
+	}
+	target := entry
+	for i := range p.pool {
+		if p.pool[i].id == entry.id {
+			if p.pool[i].accessToken != "" {
+				delete(p.tokenIndex, p.pool[i].accessToken)
+			}
+			p.pool[i].accessToken = newToken
+			if newAccountID != "" {
+				p.pool[i].chatgptAccountID = newAccountID
+			}
+			target = &p.pool[i]
+			break
+		}
+	}
+	p.tokenIndex[newToken] = target
 	p.mu.Unlock()
 	return true
 }
@@ -818,22 +858,41 @@ func (p *CodexProxy) saveRateLimits(entry *poolEntry, resp *http.Response) {
 	if info == nil {
 		return
 	}
+	if info.Codex5hUsedPercent == nil && info.Codex5hResetSeconds == nil && info.Codex5hWindowMinutes == nil &&
+		info.Codex7dUsedPercent == nil && info.Codex7dResetSeconds == nil && info.Codex7dWindowMinutes == nil &&
+		info.Total == 0 {
+		return
+	}
 	acc, err := p.openaiDB.Get(entry.id)
 	if err != nil || acc == nil {
 		return
 	}
-	acc.QuotaTotal = &info.Total
-	used := info.Used
-	acc.QuotaUsed = &used
+	if info.Total > 0 {
+		acc.QuotaTotal = &info.Total
+		used := info.Used
+		acc.QuotaUsed = &used
+	}
 	if info.ResetAt != "" {
 		acc.QuotaResetAt = &info.ResetAt
 	}
-	acc.Quota5hUsedPercent = info.Codex5hUsedPercent
-	acc.Quota5hResetSeconds = info.Codex5hResetSeconds
-	acc.Quota5hWindowMinutes = info.Codex5hWindowMinutes
-	acc.Quota7dUsedPercent = info.Codex7dUsedPercent
-	acc.Quota7dResetSeconds = info.Codex7dResetSeconds
-	acc.Quota7dWindowMinutes = info.Codex7dWindowMinutes
+	if info.Codex5hUsedPercent != nil {
+		acc.Quota5hUsedPercent = info.Codex5hUsedPercent
+	}
+	if info.Codex5hResetSeconds != nil {
+		acc.Quota5hResetSeconds = info.Codex5hResetSeconds
+	}
+	if info.Codex5hWindowMinutes != nil {
+		acc.Quota5hWindowMinutes = info.Codex5hWindowMinutes
+	}
+	if info.Codex7dUsedPercent != nil {
+		acc.Quota7dUsedPercent = info.Codex7dUsedPercent
+	}
+	if info.Codex7dResetSeconds != nil {
+		acc.Quota7dResetSeconds = info.Codex7dResetSeconds
+	}
+	if info.Codex7dWindowMinutes != nil {
+		acc.Quota7dWindowMinutes = info.Codex7dWindowMinutes
+	}
 	now := time.Now()
 	acc.QuotaUpdatedAt = &now
 	_ = p.openaiDB.Save(acc)

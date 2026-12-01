@@ -62,18 +62,13 @@ func (s *RelayLogStore) Log(level, message, model, responseID string) {
 	if len(s.entries) > s.maxEntries {
 		s.entries = s.entries[len(s.entries)-s.maxEntries:]
 	}
-	subs := make([]chan RelayLogEntry, 0, len(s.subscribers))
 	for ch := range s.subscribers {
-		subs = append(subs, ch)
-	}
-	s.mu.Unlock()
-
-	for _, ch := range subs {
 		select {
 		case ch <- entry:
 		default:
 		}
 	}
+	s.mu.Unlock()
 }
 
 // Recent returns the latest log entries (oldest first).

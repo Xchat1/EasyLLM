@@ -52,7 +52,13 @@ func readVarint(data []byte, offset int) (uint64, int, error) {
 		if pos >= len(data) {
 			return 0, pos, fmt.Errorf("数据不完整")
 		}
+		if shift >= 64 {
+			return 0, pos, fmt.Errorf("varint 溢出")
+		}
 		b := data[pos]
+		if shift == 63 && (b&0x7F) > 1 {
+			return 0, pos, fmt.Errorf("varint 溢出")
+		}
 		result |= uint64(b&0x7F) << shift
 		pos++
 		if b&0x80 == 0 {
@@ -64,19 +70,31 @@ func readVarint(data []byte, offset int) (uint64, int, error) {
 }
 
 func skipField(data []byte, offset int, wireType byte) (int, error) {
+	if offset < 0 || offset > len(data) {
+		return 0, fmt.Errorf("偏移越界")
+	}
 	switch wireType {
 	case 0:
 		_, newOffset, err := readVarint(data, offset)
 		return newOffset, err
 	case 1:
+		if len(data)-offset < 8 {
+			return 0, fmt.Errorf("数据不完整")
+		}
 		return offset + 8, nil
 	case 2:
 		length, contentOffset, err := readVarint(data, offset)
 		if err != nil {
 			return 0, err
 		}
+		if length > uint64(len(data)-contentOffset) {
+			return 0, fmt.Errorf("字段长度越界")
+		}
 		return contentOffset + int(length), nil
 	case 5:
+		if len(data)-offset < 4 {
+			return 0, fmt.Errorf("数据不完整")
+		}
 		return offset + 4, nil
 	default:
 		return 0, fmt.Errorf("未知 wire_type: %d", wireType)
@@ -150,7 +168,7 @@ func removeUnifiedTopicEntry(data []byte, targetKey string) ([]byte, error) {
 		shouldRemove := false
 		if fieldNum == 1 && wireType == 2 {
 			length, contentOffset, err := readVarint(data, newOffset)
-			if err == nil && contentOffset+int(length) <= len(data) {
+			if err == nil && length <= uint64(len(data)-contentOffset) {
 				entry := data[contentOffset : contentOffset+int(length)]
 				if getEntryKey(entry) == targetKey {
 					shouldRemove = true
@@ -178,7 +196,7 @@ func getEntryKey(data []byte) string {
 
 		if fieldNum == 1 && wireType == 2 {
 			length, contentOffset, err := readVarint(data, newOffset)
-			if err != nil || contentOffset+int(length) > len(data) {
+			if err != nil || length > uint64(len(data)-contentOffset) {
 				return ""
 			}
 			return string(data[contentOffset : contentOffset+int(length)])

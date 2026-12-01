@@ -164,12 +164,24 @@ func TestPreferredCodexModel(t *testing.T) {
 		expected     string
 	}{
 		{
-			name: "prefer gpt-6 astra over other models",
+			name: "prefer gpt-6.1 sol over other models",
 			modelMap: map[string]string{
+				"gpt-6.1-sol":   "latest-workhorse",
 				"gpt-6-astra":   "deepseek-reasoner",
+				"gpt-6-sol":     "previous-workhorse",
 				"gpt-6-luna":    "deepseek-chat",
 				"gpt-5.6-sol":   "deepseek-reasoner",
 				"gpt-5.6-terra": "deepseek-chat",
+			},
+			defaultModel: "deepseek-reasoner",
+			expected:     "gpt-6.1-sol",
+		},
+		{
+			name: "prefer gpt-6 astra over gpt-6 sol",
+			modelMap: map[string]string{
+				"gpt-6-astra": "deepseek-reasoner",
+				"gpt-6-sol":   "previous-workhorse",
+				"gpt-6-luna":  "deepseek-chat",
 			},
 			defaultModel: "deepseek-reasoner",
 			expected:     "gpt-6-astra",

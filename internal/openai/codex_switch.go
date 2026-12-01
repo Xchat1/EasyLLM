@@ -125,38 +125,34 @@ func SwitchCodexAPIAccount(modelProvider, model, baseURL, apiKey string, wireAPI
 		wireAPIVal = *wireAPI
 	}
 
-	configLines := []string{
-		fmt.Sprintf(`model_provider = "%s"`, modelProvider),
-		fmt.Sprintf(`model = "%s"`, model),
+	topLines := []string{
+		fmt.Sprintf("model_provider = %s", tomlString(modelProvider)),
+		fmt.Sprintf("model = %s", tomlString(model)),
 	}
-	configLines = appendCodexContextConfigLines(configLines, ctxConfig)
+	topLines = appendCodexContextConfigLines(topLines, ctxConfig)
 
 	if reasoningEffort != nil && *reasoningEffort != "" {
-		configLines = append(configLines, fmt.Sprintf(`model_reasoning_effort = "%s"`, *reasoningEffort))
+		topLines = append(topLines, fmt.Sprintf("model_reasoning_effort = %s", tomlString(*reasoningEffort)))
 	}
 
 	// model_providers table
-	configLines = append(configLines, "")
-	configLines = append(configLines, fmt.Sprintf(`[model_providers.%s]`, modelProvider))
-	configLines = append(configLines, fmt.Sprintf(`name = "%s"`, modelProvider))
-	configLines = append(configLines, fmt.Sprintf(`base_url = "%s"`, baseURL))
-	configLines = append(configLines, fmt.Sprintf(`wire_api = "%s"`, wireAPIVal))
-	configLines = append(configLines, fmt.Sprintf(`%s = true`, codexAPIServiceRequiresAuthKey))
+	providerLines := []string{
+		fmt.Sprintf("[model_providers.%s]", formatTOMLKey(modelProvider)),
+		fmt.Sprintf("name = %s", tomlString(modelProvider)),
+		fmt.Sprintf("base_url = %s", tomlString(baseURL)),
+		fmt.Sprintf("wire_api = %s", tomlString(wireAPIVal)),
+		fmt.Sprintf("%s = true", codexAPIServiceRequiresAuthKey),
+	}
 	if isLocalCodexProxyBaseURL(baseURL) {
-		configLines = append(configLines, `supports_websockets = false`)
+		providerLines = append(providerLines, `supports_websockets = false`)
 	}
 
-	apiBlock := strings.Join(configLines, "\n") + "\n"
 	existingConfig := ""
 	if data, err := os.ReadFile(configFile); err == nil {
 		existingConfig = stripCodexAPIServiceManagedConfig(string(data), modelProvider)
 		existingConfig = stripCodexAPIServiceManagedConfig(existingConfig, codexDesktopLocalAccessID)
-		existingConfig = strings.TrimLeft(existingConfig, "\n")
 	}
-	configContent := apiBlock
-	if strings.TrimSpace(existingConfig) != "" {
-		configContent += "\n" + existingConfig
-	}
+	configContent := mergeCodexConfigTOML(topLines, providerLines, existingConfig)
 
 	if err := writeCodexFileAtomic(configFile, []byte(configContent), 0644); err != nil {
 		return fmt.Errorf("failed to write config.toml: %w", err)
@@ -238,6 +234,9 @@ func RestartCodexApp() (*CodexLaunchResult, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("failed to start Codex: %w", err)
 	}
+	go func() {
+		_ = cmd.Wait()
+	}()
 	return &CodexLaunchResult{Started: true, Command: path}, nil
 }
 
@@ -433,26 +432,20 @@ func SwitchCodexRelayProvider(relayBaseURL, model, proxyOrigin string, contextCo
 	configFile := filepath.Join(codexDir, "config.toml")
 	data, _ := os.ReadFile(configFile)
 	existing := stripCodexAPIServiceManagedConfig(string(data), codexRelayProviderID)
-	relayLines := []string{
+	topLines := []string{
 		fmt.Sprintf("model_provider = %s", tomlString(codexRelayProviderID)),
 		fmt.Sprintf("model = %s", tomlString(model)),
 	}
-	relayLines = appendCodexContextConfigLines(relayLines, resolveCodexContextConfig(contextConfig...))
-	relayLines = append(relayLines,
-		"",
+	topLines = appendCodexContextConfigLines(topLines, resolveCodexContextConfig(contextConfig...))
+	providerLines := []string{
 		fmt.Sprintf("[model_providers.%s]", codexRelayProviderID),
 		fmt.Sprintf("name = %s", tomlString(codexRelayProviderName)),
 		fmt.Sprintf("base_url = %s", tomlString(relayBaseURL)),
 		fmt.Sprintf("wire_api = %s", tomlString(codexAPIServiceDefaultWireAPI)),
 		"requires_openai_auth = false",
 		"supports_websockets = false",
-	)
-	relayBlock := strings.Join(relayLines, "\n") + "\n"
-	existing = strings.TrimLeft(existing, "\n")
-	configContent := relayBlock
-	if strings.TrimSpace(existing) != "" {
-		configContent += "\n" + existing
 	}
+	configContent := mergeCodexConfigTOML(topLines, providerLines, existing)
 	if err := writeCodexFileAtomic(configFile, []byte(configContent), 0644); err != nil {
 		return fmt.Errorf("failed to write config.toml: %w", err)
 	}
@@ -499,6 +492,16 @@ func writeCodexFileAtomic(path string, data []byte, perm os.FileMode) error {
 }
 
 func getCodexDir() (string, error) {
+	if configured := strings.TrimSpace(os.Getenv("CODEX_HOME")); configured != "" {
+		codexDir, err := filepath.Abs(configured)
+		if err != nil {
+			return "", fmt.Errorf("failed to resolve CODEX_HOME: %w", err)
+		}
+		if err := os.MkdirAll(codexDir, 0755); err != nil {
+			return "", fmt.Errorf("failed to create CODEX_HOME directory: %w", err)
+		}
+		return codexDir, nil
+	}
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("failed to get home directory: %w", err)
@@ -513,26 +516,63 @@ func getCodexDir() (string, error) {
 func buildCodexAPIServiceConfig(configFile, baseURL string, contextConfig codexconfig.ContextConfig) string {
 	data, _ := os.ReadFile(configFile)
 	existing := stripCodexAPIServiceManagedConfig(string(data), codexAPIServiceProviderID)
-	serviceLines := []string{
+	topLines := []string{
 		fmt.Sprintf("model_provider = %s", tomlString(codexAPIServiceProviderID)),
 		fmt.Sprintf("model = %s", tomlString(codexAPIServiceDefaultModel)),
 	}
-	serviceLines = appendCodexContextConfigLines(serviceLines, contextConfig)
-	serviceLines = append(serviceLines,
-		"",
+	topLines = appendCodexContextConfigLines(topLines, contextConfig)
+	providerLines := []string{
 		fmt.Sprintf("[model_providers.%s]", codexAPIServiceProviderID),
 		fmt.Sprintf("name = %s", tomlString(codexAPIServiceProviderName)),
 		fmt.Sprintf("base_url = %s", tomlString(baseURL)),
 		fmt.Sprintf("wire_api = %s", tomlString(codexAPIServiceDefaultWireAPI)),
 		fmt.Sprintf("%s = true", codexAPIServiceRequiresAuthKey),
-	)
-	serviceBlock := strings.Join(serviceLines, "\n") + "\n"
-
-	existing = strings.TrimLeft(existing, "\n")
-	if strings.TrimSpace(existing) == "" {
-		return serviceBlock
 	}
-	return serviceBlock + "\n" + existing
+	return mergeCodexConfigTOML(topLines, providerLines, existing)
+}
+
+func mergeCodexConfigTOML(topLines, providerLines []string, existing string) string {
+	var existingTop []string
+	var existingSections []string
+	inSection := false
+	for _, line := range strings.Split(existing, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+			inSection = true
+		}
+		if inSection {
+			existingSections = append(existingSections, line)
+		} else {
+			existingTop = append(existingTop, line)
+		}
+	}
+
+	topBlock := append([]string{}, topLines...)
+	if extraTop := strings.TrimSpace(strings.Join(existingTop, "\n")); extraTop != "" {
+		topBlock = append(topBlock, strings.Trim(strings.Join(existingTop, "\n"), "\n"))
+	}
+
+	var parts []string
+	parts = append(parts, strings.Join(topBlock, "\n"))
+	if len(providerLines) > 0 {
+		parts = append(parts, strings.Join(providerLines, "\n"))
+	}
+	if extraSections := strings.TrimSpace(strings.Join(existingSections, "\n")); extraSections != "" {
+		parts = append(parts, strings.Trim(strings.Join(existingSections, "\n"), "\n"))
+	}
+	return strings.Join(parts, "\n\n") + "\n"
+}
+
+func formatTOMLKey(key string) string {
+	if key == "" {
+		return `""`
+	}
+	for _, r := range key {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-') {
+			return tomlString(key)
+		}
+	}
+	return key
 }
 
 func stripCodexAPIServiceManagedConfig(content, providerID string) string {
@@ -544,6 +584,7 @@ func stripCodexAPIServiceManagedConfig(content, providerID string) string {
 	inSection := false
 	skipProviderSection := false
 	targetSection := "model_providers." + providerID
+	quotedTargetSection := "model_providers." + formatTOMLKey(providerID)
 	topLevelKeys := map[string]bool{
 		"model_provider":                 true,
 		"model":                          true,
@@ -559,11 +600,7 @@ func stripCodexAPIServiceManagedConfig(content, providerID string) string {
 		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
 			sectionName := strings.Trim(trimmed, "[]")
 			inSection = true
-			if sectionName == "model_providers" {
-				skipProviderSection = false
-				continue
-			}
-			skipProviderSection = sectionName == targetSection
+			skipProviderSection = sectionName == targetSection || sectionName == quotedTargetSection
 			if skipProviderSection {
 				continue
 			}
@@ -685,7 +722,7 @@ func injectChatGPTBaseURL(configFile, baseURL string) error {
 	data, err := os.ReadFile(configFile)
 	if err != nil {
 		if os.IsNotExist(err) {
-			line := fmt.Sprintf(`chatgpt_base_url = "%s"`, baseURL)
+			line := fmt.Sprintf("chatgpt_base_url = %s", tomlString(baseURL))
 			return writeCodexFileAtomic(configFile, []byte(line+"\n"), 0644)
 		}
 		return err
@@ -693,7 +730,7 @@ func injectChatGPTBaseURL(configFile, baseURL string) error {
 	content := string(data)
 
 	key := "chatgpt_base_url"
-	line := fmt.Sprintf(`%s = "%s"`, key, baseURL)
+	line := fmt.Sprintf("%s = %s", key, tomlString(baseURL))
 
 	// Already present?
 	for _, l := range strings.Split(content, "\n") {
@@ -733,18 +770,17 @@ func cleanConfigTOMLAPIFields(configFile string) error {
 	}
 
 	var filtered []string
+	inSection := false
 	skipSection := false
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 
-		// Detect [model_providers...] section start
-		if strings.HasPrefix(trimmed, "[model_providers") {
-			skipSection = true
-			continue
-		}
-
-		// End skip when we hit another top-level section
-		if skipSection && strings.HasPrefix(trimmed, "[") && !strings.HasPrefix(trimmed, "[model_providers") {
+		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+			inSection = true
+			if strings.HasPrefix(trimmed, "[model_providers") {
+				skipSection = true
+				continue
+			}
 			skipSection = false
 		}
 
@@ -752,17 +788,13 @@ func cleanConfigTOMLAPIFields(configFile string) error {
 			continue
 		}
 
-		// Skip API-related top-level keys
-		isAPIKey := false
-		for k := range apiKeys {
-			if strings.HasPrefix(trimmed, k+" ") || strings.HasPrefix(trimmed, k+"=") {
-				isAPIKey = true
-				break
+		// Skip API-related top-level keys only when outside any [section]
+		if !inSection {
+			if key := topLevelKey(trimmed); apiKeys[key] {
+				continue
 			}
 		}
-		if !isAPIKey {
-			filtered = append(filtered, line)
-		}
+		filtered = append(filtered, line)
 	}
 
 	return writeCodexFileAtomic(configFile, []byte(strings.Join(filtered, "\n")), 0644)

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"easyllm/config"
 	"easyllm/internal/codexconfig"
+	"easyllm/internal/httputil"
 	"easyllm/internal/models"
 	openaiplatform "easyllm/internal/openai"
 	"easyllm/internal/proxy"
@@ -33,13 +34,14 @@ import (
 )
 
 type OpenAIHandler struct {
-	storage               *storage.OpenAIStorage
-	codexStorage          *storage.CodexStorage
-	mu                    sync.Mutex
-	oauthSessions         map[string]*openaiOAuthSession
-	oauthCallbackServer   *http.Server
-	oauthCallbackListener net.Listener
-	oauthCallbackStarted  bool
+	storage                    *storage.OpenAIStorage
+	codexStorage               *storage.CodexStorage
+	detectLocalCodexCredential func() (*openaiplatform.LocalCodexCredential, string, error)
+	mu                         sync.Mutex
+	oauthSessions              map[string]*openaiOAuthSession
+	oauthCallbackServer        *http.Server
+	oauthCallbackListener      net.Listener
+	oauthCallbackStarted       bool
 }
 
 type openaiOAuthSession struct {
@@ -88,9 +90,10 @@ var (
 
 func NewOpenAIHandler(s *storage.OpenAIStorage, cs *storage.CodexStorage) *OpenAIHandler {
 	h := &OpenAIHandler{
-		storage:       s,
-		codexStorage:  cs,
-		oauthSessions: make(map[string]*openaiOAuthSession),
+		storage:                    s,
+		codexStorage:               cs,
+		detectLocalCodexCredential: openaiplatform.DetectLocalCodexCredential,
+		oauthSessions:              make(map[string]*openaiOAuthSession),
 	}
 	go h.cleanExpiredOAuthSessions()
 	return h
@@ -168,6 +171,9 @@ func (h *OpenAIHandler) cleanExpiredOAuthSessions() {
 
 func (h *OpenAIHandler) RegisterRoutes(rg *gin.RouterGroup) {
 	g := rg.Group("/openai")
+	g.GET("/available-models", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"models": openaiplatform.LocalCodexModels(), "source": "codex_cache"})
+	})
 
 	// Account management (both OAuth and API)
 	g.GET("/accounts", h.ListAccounts)
@@ -178,6 +184,7 @@ func (h *OpenAIHandler) RegisterRoutes(rg *gin.RouterGroup) {
 	g.POST("/accounts/:id/switch", h.SwitchAccount)
 	g.POST("/accounts/:id/refresh-token", h.RefreshAccountToken)
 	g.POST("/accounts/refresh-all", h.RefreshAllTokens)
+	g.POST("/detect-local-codex", h.DetectLocalCodexAccount)
 	g.POST("/accounts/:id/toggle-proxy", h.ToggleProxy)    // 单账号：加入/移出 /v1/* 代理池
 	g.POST("/accounts/toggle-proxy-all", h.ToggleProxyAll) // 一键：全部 OAuth 账号加入/移出代理池
 
@@ -232,6 +239,52 @@ func (h *OpenAIHandler) RegisterRoutes(rg *gin.RouterGroup) {
 	g.DELETE("/local-access/stats", h.ClearCodexLocalAccessStats)
 	g.POST("/local-access/kill-port", h.KillCodexLocalAccessPort)
 
+}
+
+// DetectLocalCodexAccount imports the OAuth credential currently selected by
+// the local Codex CLI. The source file or keychain item is only read.
+func (h *OpenAIHandler) DetectLocalCodexAccount(c *gin.Context) {
+	credential, source, err := h.detectLocalCodexCredential()
+	if err != nil {
+		c.JSON(http.StatusBadRequest, models.APIError{Error: err.Error(), Code: "DETECT_FAILED"})
+		return
+	}
+
+	data := tokenFileData{
+		IDToken:      credential.IDToken,
+		AccessToken:  credential.AccessToken,
+		RefreshToken: credential.RefreshToken,
+		AccountID:    credential.AccountID,
+		LastRefresh:  credential.LastRefresh,
+	}
+	existingAccounts, err := h.storage.List()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, models.APIError{Error: err.Error(), Code: "STORAGE_ERROR"})
+		return
+	}
+	account, action, _, err := h.importSingleTokenFileWithAction(&data, &existingAccounts)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, models.APIError{Error: err.Error(), Code: "IMPORT_FAILED"})
+		return
+	}
+	if err := h.storage.SetCodexActive(account.ID); err != nil {
+		c.JSON(http.StatusInternalServerError, models.APIError{Error: err.Error(), Code: "STORAGE_ERROR"})
+		return
+	}
+	account.IsCodexActive = true
+	refreshCodexProxyPool()
+
+	verb := "导入"
+	if action == "updated" {
+		verb = "更新"
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success":     true,
+		"action":      action,
+		"account":     sanitizeOpenAIAccountForResponse(account),
+		"source_path": source,
+		"message":     fmt.Sprintf("已从本机 Codex 授权%s账号: %s", verb, account.Email),
+	})
 }
 
 func (h *OpenAIHandler) ListAccounts(c *gin.Context) {
@@ -1828,7 +1881,7 @@ func (h *OpenAIHandler) ExchangeCode(c *gin.Context) {
 
 	h.deleteOAuthSession(req.SessionID)
 	c.JSON(http.StatusOK, gin.H{
-		"account":            account,
+		"account":            sanitizeOpenAIAccountForResponse(account),
 		"proxy_enabled":      account.ProxyEnabled,
 		"auto_joined_proxy":  account.ProxyEnabled,
 		"authorization_mode": "auto",
@@ -2234,7 +2287,7 @@ func (h *OpenAIHandler) TestAPIAccount(c *gin.Context) {
 	body, _ := json.Marshal(testReq)
 
 	upstreamURL := buildAPIAccountTestURL(baseURL, requestPath)
-	req, err := http.NewRequest("POST", upstreamURL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(c.Request.Context(), "POST", upstreamURL, bytes.NewReader(body))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, models.APIError{Error: "Failed to create request", Code: "INTERNAL_ERROR"})
 		return
@@ -2243,7 +2296,7 @@ func (h *OpenAIHandler) TestAPIAccount(c *gin.Context) {
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 
 	start := time.Now()
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	resp, err := httputil.NewChatGPTClient(30 * time.Second).Do(req)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"id": id, "success": false, "error": err.Error(), "latency_ms": latency})
@@ -2608,8 +2661,8 @@ func (h *OpenAIHandler) ImportFromExport(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
-// FetchQuotas checks the quota for OAuth accounts by calling the ChatGPT
-// Codex Responses API (POST /codex/responses) and reading x-codex-* headers.
+// FetchQuotas checks the quota for OAuth accounts using ChatGPT's read-only
+// usage endpoint. Refreshing quota must not send a model request or consume quota.
 // Returns percentage-based 5h/7d quota data. Results are persisted to the database.
 // Accepts optional {"ids": ["id1","id2"]} to query only specific accounts.
 func (h *OpenAIHandler) FetchQuotas(c *gin.Context) {

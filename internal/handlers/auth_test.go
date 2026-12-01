@@ -282,10 +282,33 @@ func TestEnableAuthPreventsAccountTakeoverWhenDisabled(t *testing.T) {
 		t.Fatalf("expected 401 Unauthorized for unauthenticated password reset, got %d", w.Code)
 	}
 
+	// Attacker attempts to re-enable existing password with empty payload to mint a JWT
+	emptyBody, _ := json.Marshal(map[string]string{})
+	reqEmpty, _ := http.NewRequest(http.MethodPost, "/api/v1/auth/enable", bytes.NewReader(emptyBody))
+	reqEmpty.Header.Set("Content-Type", "application/json")
+	wEmpty := httptest.NewRecorder()
+	r.ServeHTTP(wEmpty, reqEmpty)
+
+	if wEmpty.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 Unauthorized for unauthenticated re-enable with empty body, got %d", wEmpty.Code)
+	}
+
+	// Legitimate user re-enables with old_password
+	validBody, _ := json.Marshal(map[string]string{"old_password": "original-secret"})
+	reqValid, _ := http.NewRequest(http.MethodPost, "/api/v1/auth/enable", bytes.NewReader(validBody))
+	reqValid.Header.Set("Content-Type", "application/json")
+	wValid := httptest.NewRecorder()
+	r.ServeHTTP(wValid, reqValid)
+
+	if wValid.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK when re-enabling with valid old_password, got %d: %s", wValid.Code, wValid.Body.String())
+	}
+
 	// Verify password in DB was NOT changed
 	stored, _ := storage.GetSetting("auth_password")
 	if bcrypt.CompareHashAndPassword([]byte(stored), []byte("original-secret")) != nil {
 		t.Fatalf("stored password was altered by unauthorized request!")
 	}
 }
+
 

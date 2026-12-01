@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"easyllm/internal/httputil"
 	"easyllm/internal/models"
 )
 
@@ -23,9 +24,9 @@ const (
 	FetchAvailableModelsPath     = "v1internal:fetchAvailableModels"
 	RetrieveUserQuotaSummaryPath = "v1internal:retrieveUserQuotaSummary"
 
-	DefaultIdeVersion           = "1.20.5"
+	DefaultIdeVersion          = "1.20.5"
 	DefaultGoogleNodeClientVer = "10.3.0"
-	DefaultNodeAPIVersion       = "22.21.1"
+	DefaultNodeAPIVersion      = "22.21.1"
 )
 
 func FilterProjectID(proj string) string {
@@ -69,6 +70,8 @@ func getUserAgentOS() string {
 	switch runtime.GOOS {
 	case "darwin":
 		return "darwin"
+	}
+	switch runtime.GOOS {
 	case "windows":
 		return "windows"
 	case "linux":
@@ -132,8 +135,8 @@ type tierRaw struct {
 }
 
 type onboardResponse struct {
-	Name     *string          `json:"name"`
-	Done     *bool            `json:"done"`
+	Name     *string              `json:"name"`
+	Done     *bool                `json:"done"`
 	Response *loadProjectResponse `json:"response"`
 }
 
@@ -200,14 +203,14 @@ func FetchProjectAndSubscription(accessToken string, preferredProjectID string, 
 	req.Header.Set("x-goog-api-client", xGoogClient)
 	req.Header.Set("Accept", "*/*")
 
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := httputil.NewChatGPTClient(20 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", "", nil, fmt.Errorf("loadCodeAssist 网络失败: %w", err)
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return "", "", nil, fmt.Errorf("读取 loadCodeAssist 响应失败: %w", err)
 	}
@@ -296,7 +299,7 @@ func tryOnboardUser(client *http.Client, baseURL, accessToken, tierID, preferred
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return "", err
 	}
@@ -334,7 +337,7 @@ func tryOnboardUser(client *http.Client, baseURL, accessToken, tierID, preferred
 		if err != nil {
 			break
 		}
-		pollBody, _ := io.ReadAll(pollResp.Body)
+		pollBody, _ := io.ReadAll(io.LimitReader(pollResp.Body, 4<<20))
 		pollResp.Body.Close()
 
 		if pollResp.StatusCode == http.StatusOK {
@@ -366,14 +369,14 @@ func FetchAvailableModels(accessToken string, projectID string, isGcpTos bool) (
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", ua)
 
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := httputil.NewChatGPTClient(20 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetchAvailableModels 网络失败: %w", err)
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return nil, fmt.Errorf("读取 fetchAvailableModels 响应失败: %w", err)
 	}
@@ -389,7 +392,9 @@ func FetchAvailableModels(accessToken string, projectID string, isGcpTos bool) (
 
 	var result []models.AntigravityQuotaModel
 	for name, info := range data.Models {
-		if !strings.Contains(name, "gemini") && !strings.Contains(name, "claude") {
+		// Only quota-bearing entries belong in this view. Do not restrict the
+		// model family: Cloud Code can add new providers without a client update.
+		if info.QuotaInfo == nil {
 			continue
 		}
 		pct := 0
@@ -417,20 +422,23 @@ func FetchAvailableModels(accessToken string, projectID string, isGcpTos bool) (
 	return result, nil
 }
 
-// RetrieveUserQuotaSummary queries user quota summary (weekly and 5h buckets).
-func RetrieveUserQuotaSummary(accessToken string, projectID string, isGcpTos bool) ([]models.AntigravityQuotaModel, error) {
-	effectiveProj := FilterProjectID(projectID)
-	baseURL := resolveCloudCodeBaseURL(isGcpTos, effectiveProj)
+func quotaSummaryBaseURL() string {
+	if override := strings.TrimSpace(os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL_OVERRIDE")); override != "" {
+		return override
+	}
+	return CloudCodeProdBaseURL
+}
+
+// RetrieveUserQuotaSummary queries account-wide weekly and 5h buckets.
+// Project-scoped or daily endpoint requests can omit the Gemini group, so the
+// legacy project/TOS arguments do not affect summary requests. Model discovery
+// continues to use its existing project-specific routing.
+func RetrieveUserQuotaSummary(accessToken string, _ string, _ bool) ([]models.AntigravityQuotaModel, error) {
+	baseURL := quotaSummaryBaseURL()
 	ua := buildCloudCodeUserAgent()
 
-	payload := map[string]interface{}{}
-	if effectiveProj != "" {
-		payload["project"] = effectiveProj
-	}
-	jsonBytes, _ := json.Marshal(payload)
-
 	url := fmt.Sprintf("%s/%s", baseURL, RetrieveUserQuotaSummaryPath)
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(jsonBytes))
+	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader("{}"))
 	if err != nil {
 		return nil, err
 	}
@@ -438,14 +446,14 @@ func RetrieveUserQuotaSummary(accessToken string, projectID string, isGcpTos boo
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", ua)
 
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := httputil.NewChatGPTClient(20 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("retrieveUserQuotaSummary 网络失败: %w", err)
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return nil, fmt.Errorf("读取 retrieveUserQuotaSummary 响应失败: %w", err)
 	}

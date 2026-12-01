@@ -1,7 +1,6 @@
 package openai
 
 import (
-	"bytes"
 	"context"
 	"easyllm/internal/httputil"
 	"encoding/json"
@@ -16,7 +15,6 @@ import (
 
 // Use wham/usage endpoint with the same response pattern as Quotio.
 const usageURL = "https://chatgpt.com/backend-api/wham/usage"
-const codexResponsesQuotaURL = "https://chatgpt.com/backend-api/codex/responses?client_version=0.98.0"
 
 // QuotaInfo holds percentage-based quota data extracted from wham/usage JSON response.
 type QuotaInfo struct {
@@ -42,10 +40,10 @@ type QuotaInfo struct {
 
 // JSON response structs matching the usage payload
 type windowInfo struct {
-	UsedPercent        *int   `json:"used_percent,omitempty"`
-	LimitWindowSeconds *int64 `json:"limit_window_seconds,omitempty"`
-	ResetAfterSeconds  *int64 `json:"reset_after_seconds,omitempty"`
-	ResetAt            *int64 `json:"reset_at,omitempty"`
+	UsedPercent        *float64 `json:"used_percent,omitempty"`
+	LimitWindowSeconds *int64   `json:"limit_window_seconds,omitempty"`
+	ResetAfterSeconds  *int64   `json:"reset_after_seconds,omitempty"`
+	ResetAt            *int64   `json:"reset_at,omitempty"`
 }
 
 type rateLimitInfo struct {
@@ -61,9 +59,9 @@ type usageResponse struct {
 	CodeReviewRateLimit *rateLimitInfo `json:"code_review_rate_limit,omitempty"`
 }
 
-// FetchQuota combines ChatGPT usage data with Codex response headers so the UI
-// can show both 5h and 7d windows even when wham/usage only exposes one side.
-// If wham/usage fails with a transient network error, Codex headers are still tried.
+// FetchQuota reads quota data from ChatGPT's read-only usage endpoint.
+// It must not send a synthetic model request because doing so consumes quota and
+// response headers may contain placeholder windows that do not apply to the account.
 func FetchQuota(accessToken, chatgptAccountID string) (*QuotaInfo, error) {
 	return FetchQuotaContext(context.Background(), accessToken, chatgptAccountID)
 }
@@ -71,34 +69,7 @@ func FetchQuota(accessToken, chatgptAccountID string) (*QuotaInfo, error) {
 // FetchQuotaContext is FetchQuota with caller-controlled cancellation.
 func FetchQuotaContext(ctx context.Context, accessToken, chatgptAccountID string) (*QuotaInfo, error) {
 	client := newQuotaHTTPClient()
-
-	info, usageErr := fetchUsageQuota(ctx, client, accessToken, chatgptAccountID)
-	headerInfo, headerErr := fetchCodexHeadersQuota(ctx, client, accessToken, chatgptAccountID)
-	return combineQuotaFetchResults(info, usageErr, headerInfo, headerErr)
-}
-
-func combineQuotaFetchResults(info *QuotaInfo, usageErr error, headerInfo *QuotaInfo, headerErr error) (*QuotaInfo, error) {
-	if info != nil {
-		if headerInfo != nil && headerErr == nil {
-			info = mergeQuotaInfo(info, headerInfo)
-		}
-		if info.IsForbidden && headerInfo != nil && headerErr == nil && !headerInfo.IsForbidden {
-			return headerInfo, nil
-		}
-		return info, nil
-	}
-
-	if headerInfo != nil && headerErr == nil {
-		return headerInfo, nil
-	}
-
-	if usageErr != nil {
-		return nil, usageErr
-	}
-	if headerErr != nil {
-		return nil, headerErr
-	}
-	return nil, fmt.Errorf("quota data unavailable")
+	return fetchUsageQuota(ctx, client, accessToken, chatgptAccountID)
 }
 
 func newQuotaHTTPClient() *http.Client {
@@ -151,7 +122,7 @@ func fetchUsageQuota(ctx context.Context, client *http.Client, accessToken, chat
 	}
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		body, err := io.ReadAll(resp.Body)
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		if err != nil {
 			return nil, fmt.Errorf("failed to read response body: %w", err)
 		}
@@ -166,66 +137,6 @@ func fetchUsageQuota(ctx context.Context, client *http.Client, accessToken, chat
 	}
 
 	return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-}
-
-func fetchCodexHeadersQuota(ctx context.Context, client *http.Client, accessToken, chatgptAccountID string) (*QuotaInfo, error) {
-	reqBody := map[string]interface{}{
-		"model": CodexDefaultModel,
-		"input": []interface{}{
-			map[string]interface{}{
-				"role": "user",
-				"content": []interface{}{
-					map[string]interface{}{"type": "input_text", "text": "quota"},
-				},
-			},
-		},
-		"instructions": "You are Codex, based on GPT-5. You are running as a coding agent in the Codex CLI on a user's computer.",
-		"stream":       true,
-		"store":        false,
-	}
-	body, err := json.Marshal(reqBody)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, codexResponsesQuotaURL, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
-	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "codex_cli_rs/0.98.0")
-	req.Header.Set("OpenAI-Beta", "responses=experimental")
-	req.Header.Set("originator", "codex_cli_rs")
-	setChatGPTAPIHeaders(req)
-	if chatgptAccountID != "" {
-		req.Header.Set("ChatGPT-Account-Id", chatgptAccountID)
-	}
-
-	resp, err := httputil.DoWithRetries(client, req, 3)
-	if err != nil {
-		return nil, fmt.Errorf("codex quota request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == 401 {
-		return nil, fmt.Errorf("HTTP 401: Token expired or invalid")
-	}
-	if resp.StatusCode == 402 || resp.StatusCode == 403 {
-		return forbiddenQuotaInfo(resp), nil
-	}
-
-	info := ParseCodexHeaders(resp.Header)
-	if info.Codex5hUsedPercent == nil &&
-		info.Codex7dUsedPercent == nil &&
-		info.Codex5hResetSeconds == nil &&
-		info.Codex7dResetSeconds == nil &&
-		info.Codex5hWindowMinutes == nil &&
-		info.Codex7dWindowMinutes == nil {
-		return nil, fmt.Errorf("codex quota headers unavailable")
-	}
-	return info, nil
 }
 
 // parseQuotaFromUsage extracts quota info from the wham/usage JSON response.
@@ -250,10 +161,8 @@ func parseQuotaFromUsage(usage *usageResponse) *QuotaInfo {
 		applyWindow(usage.RateLimit.PrimaryWindow)
 		applyWindow(usage.RateLimit.SecondaryWindow)
 	}
-	if usage.CodeReviewRateLimit != nil {
-		applyWindow(usage.CodeReviewRateLimit.PrimaryWindow)
-		applyWindow(usage.CodeReviewRateLimit.SecondaryWindow)
-	}
+	// Code review has a separate allowance and must not fill a missing
+	// general Codex window.
 
 	// Populate legacy fields from 7d data for backward compat
 	if info.Codex7dUsedPercent != nil {
@@ -407,11 +316,11 @@ func assignQuotaWindow(info *QuotaInfo, used *float64, reset *int64, minutes *in
 }
 
 // normalizeUsedPercent returns used_percent (clamped 0-100), or nil if not available.
-func normalizeUsedPercent(val *int) *float64 {
+func normalizeUsedPercent(val *float64) *float64 {
 	if val == nil {
 		return nil
 	}
-	used := float64(max(0, min(100, *val)))
+	used := max(0, min(100, *val))
 	return &used
 }
 
@@ -466,16 +375,8 @@ func formatResetSeconds(seconds int64) string {
 func ParseCodexHeaders(h http.Header) *QuotaInfo {
 	info := &QuotaInfo{}
 
-	primaryUsedPct := parseFloatHeader(h, "x-codex-primary-used-percent")
-	primaryResetSec := parseInt64Header(h, "x-codex-primary-reset-after-seconds")
-	primaryWindowMin := parseInt64Header(h, "x-codex-primary-window-minutes")
-
-	secondaryUsedPct := parseFloatHeader(h, "x-codex-secondary-used-percent")
-	secondaryResetSec := parseInt64Header(h, "x-codex-secondary-reset-after-seconds")
-	secondaryWindowMin := parseInt64Header(h, "x-codex-secondary-window-minutes")
-
-	assignQuotaWindow(info, primaryUsedPct, primaryResetSec, primaryWindowMin)
-	assignQuotaWindow(info, secondaryUsedPct, secondaryResetSec, secondaryWindowMin)
+	assignCodexHeaderWindow(h, info, "primary")
+	assignCodexHeaderWindow(h, info, "secondary")
 
 	// Fallback to legacy x-ratelimit-* headers
 	if info.Codex5hUsedPercent == nil && info.Codex7dUsedPercent == nil {
@@ -493,6 +394,26 @@ func ParseCodexHeaders(h http.Header) *QuotaInfo {
 	}
 
 	return info
+}
+
+func assignCodexHeaderWindow(h http.Header, info *QuotaInfo, name string) {
+	windowKey := "x-codex-" + name + "-window-minutes"
+	windowRaw := findHeader(h, windowKey)
+	windowMinutes := parseInt64Header(h, windowKey)
+
+	// Codex sometimes emits a complete-looking placeholder window with
+	// window-minutes=0. The official client treats non-positive durations as
+	// absent, so do not turn that placeholder into a fake 5h quota.
+	if windowRaw != "" && (windowMinutes == nil || *windowMinutes <= 0) {
+		return
+	}
+
+	assignQuotaWindow(
+		info,
+		parseFloatHeader(h, "x-codex-"+name+"-used-percent"),
+		parseInt64Header(h, "x-codex-"+name+"-reset-after-seconds"),
+		windowMinutes,
+	)
 }
 
 func parseFloatHeader(h http.Header, key string) *float64 {

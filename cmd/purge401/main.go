@@ -203,7 +203,11 @@ func testAccount(account *models.OpenAIAccount, store *storage.OpenAIStorage, on
 
 	if info != nil && info.IsForbidden {
 		result.category = "forbidden"
-		result.httpCode = 403
+		if info.HTTPStatus > 0 {
+			result.httpCode = info.HTTPStatus
+		} else {
+			result.httpCode = 403
+		}
 		result.delete = !only401
 		return result
 	}

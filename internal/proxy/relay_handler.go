@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -26,6 +27,7 @@ func (h *RelayHandler) relayLog(level, message, model, responseID string) {
 
 // RelayHandler handles Relay mode requests.
 type RelayHandler struct {
+	configMu sync.RWMutex
 	Sessions *RelaySessionStore
 	Config   *RelayConfig
 	Client   *http.Client
@@ -38,9 +40,22 @@ type RelayHandler struct {
 	rrIndex         int64 // atomic round-robin counter for multi-upstream selection
 }
 
+func (h *RelayHandler) getConfig() *RelayConfig {
+	if h == nil {
+		return DefaultRelayConfig()
+	}
+	h.configMu.RLock()
+	cfg := h.Config
+	h.configMu.RUnlock()
+	if cfg == nil {
+		return DefaultRelayConfig()
+	}
+	return cfg
+}
+
 // selectUpstream picks an upstream for the next request using round-robin.
 func (h *RelayHandler) selectUpstream() RelayUpstream {
-	return h.selectUpstreamFromConfig(h.Config)
+	return h.selectUpstreamFromConfig(h.getConfig())
 }
 
 // selectUpstreamFromConfig picks the next upstream from an explicit config.
@@ -94,7 +109,9 @@ func NewRelayHandler(config *RelayConfig) *RelayHandler {
 
 // UpdateConfig updates the relay configuration.
 func (h *RelayHandler) UpdateConfig(config *RelayConfig) {
+	h.configMu.Lock()
 	h.Config = config
+	h.configMu.Unlock()
 }
 
 // HandleRelayResponses handles POST /v1/responses.
@@ -141,17 +158,18 @@ func (h *RelayHandler) HandleRelayResponses(c *gin.Context) {
 	}
 
 	// Build model map and tool denylist from config
-	modelMap := h.Config.ModelMap
-	if modelMap == nil && h.Config.ModelMapJSON != "" {
-		modelMap = ParseModelMap(h.Config.ModelMapJSON)
+	cfg := h.getConfig()
+	modelMap := cfg.ModelMap
+	if modelMap == nil && cfg.ModelMapJSON != "" {
+		modelMap = ParseModelMap(cfg.ModelMapJSON)
 	}
-	toolDenylist := h.Config.ToolDenylist
-	if toolDenylist == nil && h.Config.ToolDenylistStr != "" {
-		toolDenylist = ParseToolDenylist(h.Config.ToolDenylistStr)
+	toolDenylist := cfg.ToolDenylist
+	if toolDenylist == nil && cfg.ToolDenylistStr != "" {
+		toolDenylist = ParseToolDenylist(cfg.ToolDenylistStr)
 	}
 
 	// Convert to Chat Completions request
-	chatReq, nsMap, requestMessages, err := ToChatRequest(&req, history, h.Sessions, modelMap, h.Config.DefaultModel, toolDenylist)
+	chatReq, nsMap, requestMessages, err := ToChatRequest(&req, history, h.Sessions, modelMap, cfg.DefaultModel, toolDenylist)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": gin.H{
@@ -166,7 +184,7 @@ func (h *RelayHandler) HandleRelayResponses(c *gin.Context) {
 	responseID := h.Sessions.NewID()
 
 	// Select upstream (round-robin across enabled upstreams; falls back to legacy fields).
-	upstream := h.selectUpstream()
+	upstream := h.selectUpstreamFromConfig(cfg)
 	upstreamURL := upstream.UpstreamURL
 	if upstreamURL == "" {
 		upstreamURL = "https://api.openai.com/v1"
@@ -174,7 +192,7 @@ func (h *RelayHandler) HandleRelayResponses(c *gin.Context) {
 	// Resolve API key: upstream config > request header passthrough.
 	apiKey := upstream.APIKey
 	if apiKey == "" {
-		apiKey = ResolveRelayAPIKey(h.Config, c.Request.Header)
+		apiKey = ResolveRelayAPIKey(cfg, c.Request.Header)
 	}
 	authHeader := upstream.AuthHeader
 	authValuePrefix := upstream.AuthValuePrefix
@@ -201,7 +219,7 @@ func (h *RelayHandler) HandleRelayResponses(c *gin.Context) {
 	}
 
 	// Non-streaming: send request to upstream
-	resp, err := h.sendChatRequest(chatReq, upstreamURL, apiKey, authHeader, authValuePrefix)
+	resp, err := h.sendChatRequest(c.Request.Context(), chatReq, upstreamURL, apiKey, authHeader, authValuePrefix)
 	if err != nil {
 		h.relayLog("error", "上游请求失败: "+err.Error(), req.Model, responseID)
 		c.JSON(http.StatusBadGateway, gin.H{
@@ -266,14 +284,15 @@ func (h *RelayHandler) HandleRelayResponses(c *gin.Context) {
 // HandleRelayModels handles GET /v1/models.
 // It proxies to the upstream /v1/models endpoint.
 func (h *RelayHandler) HandleRelayModels(c *gin.Context) {
-	upstream := h.selectUpstream()
+	cfg := h.getConfig()
+	upstream := h.selectUpstreamFromConfig(cfg)
 	upstreamURL := upstream.UpstreamURL
 	if upstreamURL == "" {
 		upstreamURL = "https://api.openai.com/v1"
 	}
 	apiKey := upstream.APIKey
 	if apiKey == "" {
-		apiKey = ResolveRelayAPIKey(h.Config, c.Request.Header)
+		apiKey = ResolveRelayAPIKey(cfg, c.Request.Header)
 	}
 
 	// Build upstream models URL — TrimRight first to normalise trailing slashes
@@ -285,7 +304,7 @@ func (h *RelayHandler) HandleRelayModels(c *gin.Context) {
 	}
 	modelsURL = modelsURL + "/models"
 
-	req, err := http.NewRequest(http.MethodGet, modelsURL, nil)
+	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, modelsURL, nil)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": gin.H{
@@ -389,14 +408,14 @@ func (h *RelayHandler) handleStreaming(c *gin.Context, chatReq *ChatRequest, res
 }
 
 // sendChatRequest sends a non-streaming chat completions request.
-func (h *RelayHandler) sendChatRequest(chatReq *ChatRequest, upstreamURL, apiKey, authHeader, authValuePrefix string) (*http.Response, error) {
+func (h *RelayHandler) sendChatRequest(ctx context.Context, chatReq *ChatRequest, upstreamURL, apiKey, authHeader, authValuePrefix string) (*http.Response, error) {
 	body, err := json.Marshal(chatReq)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
 	url := buildChatCompletionsURL(upstreamURL)
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
@@ -425,10 +444,7 @@ func buildChatCompletionsURL(upstreamURL string) string {
 
 // HandleGetRelayConfig handles GET /api/v1/relay/config
 func (h *RelayHandler) HandleGetRelayConfig(c *gin.Context) {
-	config := h.Config
-	if config == nil {
-		config = DefaultRelayConfig()
-	}
+	config := h.getConfig()
 
 	// Build model map JSON string (prefer persisted JSON over in-memory map)
 	modelMapJSON := config.ModelMapJSON
@@ -513,7 +529,7 @@ func (h *RelayHandler) HandleUpdateRelayConfig(c *gin.Context) {
 		return
 	}
 
-	config := applyRelayConfigUpdate(h.Config, relayConfigUpdateRequest{
+	config := applyRelayConfigUpdate(h.getConfig(), relayConfigUpdateRequest{
 		Upstreams:        req.Upstreams,
 		UpstreamStrategy: req.UpstreamStrategy,
 		UpstreamURL:      req.UpstreamURL,
@@ -527,7 +543,7 @@ func (h *RelayHandler) HandleUpdateRelayConfig(c *gin.Context) {
 		MaxSessionBytes:  req.MaxSessionBytes,
 		SessionTTLHours:  req.SessionTTLHours,
 	})
-	h.Config = config
+	h.UpdateConfig(config)
 
 	if h.Sessions != nil {
 		h.Sessions.UpdateLimits(config.MaxSessions, config.MaxSessionBytes, config.SessionTTLHours)
@@ -595,11 +611,12 @@ func (h *RelayHandler) HandleGetRelayUsage(c *gin.Context) {
 		snap = h.Usage.Snapshot()
 	}
 
+	cfg := h.getConfig()
 	upstreamURL := ""
 	defaultModel := ""
-	if h.Config != nil {
-		upstreamURL = h.Config.UpstreamURL
-		defaultModel = h.Config.DefaultModel
+	if cfg != nil {
+		upstreamURL = cfg.UpstreamURL
+		defaultModel = cfg.DefaultModel
 	}
 
 	recentCalls := []RelayCallRecord{}
@@ -763,10 +780,7 @@ func (h *RelayHandler) HandleInjectCodexConfig(c *gin.Context) {
 		return
 	}
 
-	config := h.Config
-	if config == nil {
-		config = DefaultRelayConfig()
-	}
+	config := CloneRelayConfig(h.getConfig())
 
 	// If the request provides upstream credentials, treat it as adding/updating an upstream.
 	if req.UpstreamURL != "" && req.APIKey != "" {
@@ -786,7 +800,7 @@ func (h *RelayHandler) HandleInjectCodexConfig(c *gin.Context) {
 		return
 	}
 
-	h.Config = config
+	h.UpdateConfig(config)
 	saveRelayConfigToSettings(config)
 
 	modelMap := ParseModelMap(config.ModelMapJSON)
@@ -798,6 +812,9 @@ func (h *RelayHandler) HandleInjectCodexConfig(c *gin.Context) {
 	if err := openaiplatform.SwitchCodexRelayProvider(relayURL, model, c.Request.Host, loadRelayCodexContextConfig()); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Failed to inject Codex config: " + err.Error()})
 		return
+	}
+	if db := storage.GetDB(); db != nil {
+		_ = db.Exec(`UPDATE openai_accounts SET is_codex_active = 0 WHERE is_codex_active = 1`).Error
 	}
 
 	launchResult, err := openaiplatform.RestartCodexApp()

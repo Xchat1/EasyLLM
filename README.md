@@ -1,16 +1,17 @@
 # EasyLLM
 
-EasyLLM 是一个轻量级 AI 编码账号管理与本地代理对接工具（支持 OpenAI / Codex、Antigravity、Cursor），后端使用 Go，前端使用 Vue 3。它把账号导入、OAuth 与 Token 刷新、配额查询、本地 CLI 配置切换和 OpenAI 兼容代理集中到一个本机界面里，不提供公网部署服务。
+EasyLLM 是一个轻量级 AI 编码账号管理与本地代理对接工具（支持 OpenAI / Codex、Antigravity、Cursor、Kiro），后端使用 Go，前端使用 Vue 3。它把账号导入、OAuth 与 Token 刷新、配额查询、本地 CLI 配置切换和 OpenAI 兼容代理集中到一个本机界面里，不提供公网部署服务。
 
 [![GitHub](https://img.shields.io/badge/GitHub-EasyLLM-blue?logo=github)](https://github.com/Xchat1/EasyLLM)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](./LICENSE)
 
 ## 核心能力
 
-- **多平台凭据管理**：统一管理 OpenAI / Codex（OAuth & API Key）、Antigravity 与 Cursor 账号凭据与本地 CLI 环境。
-- **Antigravity 集成**：支持 Antigravity OAuth 登录与 Refresh Token 刷新、配额/模型额度查询与激活、一键切换本地 CLI 凭据与唤醒状态。
+- **多平台凭据管理**：统一管理 OpenAI / Codex（OAuth & API Key）、Antigravity、Cursor 与 Kiro 账号凭据与本地 CLI / IDE 环境。
+- **Antigravity 集成**：支持读取本机 agy CLI 授权、Antigravity OAuth 登录与 Refresh Token 刷新、配额/模型额度查询与激活、一键切换本地 CLI 凭据与唤醒状态。
 - **Cursor 集成**：支持 Cursor 账号/Token 录入与刷新、使用量与额度查询、账号轮换切换。
-- **Codex CLI 一键切换**：自动原子写入 `~/.codex/auth.json` 与本机代理配置，支持凭据防损坏与异常恢复。
+- **Kiro 集成**：支持扫描本机 `~/.aws/sso/cache/kiro-auth-token.json`、Social（Google / GitHub）与 AWS Builder ID / IdC（OIDC）Token 自动续期、CodeWhisperer Credit 与试用额度查询、以及本地 SSO 缓存一键切号。
+- **Codex CLI 本机授权与一键切换**：支持读取 `CODEX_HOME/auth.json` 或 macOS 钥匙串中的当前 OAuth 授权，并可原子写入本机 Codex 与代理配置。
 - **批量导入与恢复**：批量导入 Token、CPA、refresh token 列表和 EasyLLM 备份文件，适合多账号迁移与恢复。
 - **本地 API 代理池**：内置 OpenAI 兼容代理（`/v1/responses`、`/v1/chat/completions`、`/v1/models` 等），支持 `auto`、`round_robin`、`quota_high_first` 等调度策略，自动根据额度与健康度轮换。
 - **Relay 模式**：Codex CLI 通过 EasyLLM 对接任意 OpenAI 兼容上游（DeepSeek、Mistral、OpenRouter、Kimi、Qwen 等），支持多渠道轮询、模型映射和协议转换。
@@ -45,6 +46,7 @@ EasyLLM 是一个轻量级 AI 编码账号管理与本地代理对接工具（�
 - 「Codex 管理」：导入 OAuth / API Key / CPA / 备份文件，刷新 Token 与配额，切换或注入 Codex 配置。
 - 「Antigravity 管理」：管理 Antigravity OAuth 账号、模型额度监控、Token 唤醒与 CLI 配置一键切换。
 - 「Cursor 管理」：录入与管理 Cursor 凭证、实时查询使用额度与账号状态。
+- 「Kiro 管理」：管理 Kiro IDE 凭据（Social / IdC）、Credit 与试用额度监控、连通测活与本地 SSO 缓存一键切换。
 - 「服务配置」：启动 Codex 本地 API 服务，选择代理池账号、路由策略、端口和本机 API Key。
 - 「Relay 配置」：维护第三方上游渠道、模型映射、工具拒绝列表、会话历史限制和 Codex 上下文参数。
 - 「Dashboard」：查看本地代理池、Relay 请求统计、最近调用记录和运行状态。
@@ -109,14 +111,14 @@ open build/macos/EasyLLM.app
 生成 macOS Release zip：
 
 ```bash
-./scripts/build-macos-app.sh --package --version 2.0.2
-./scripts/check-release-archives.sh build/release/EasyLLM-2.0.2-macos-*.zip
+./scripts/build-macos-app.sh --package --version 2.0.3
+./scripts/check-release-archives.sh build/release/EasyLLM-2.0.3-macos-*.zip
 ```
 
 Windows Release zip 由 Windows / PowerShell 环境执行：
 
 ```powershell
-.\scripts\package-windows.ps1 -Version 2.0.2 -Arch amd64
+.\scripts\package-windows.ps1 -Version 2.0.3 -Arch amd64
 ```
 
 发布包生成后建议执行仓库内置隐私扫描脚本，确认 zip 中没有 `.env`、数据库、Token JSON、日志或本地助手配置等私有文件。
@@ -138,6 +140,8 @@ Windows Release zip 由 Windows / PowerShell 环境执行：
 | `PROXY_PORT` | `7890` | 出站代理端口 |
 | `PROXY_USERNAME` | 空 | 出站代理用户名 |
 | `PROXY_PASSWORD` | 空 | 出站代理密码 |
+
+Antigravity OAuth 登录与 Token 刷新还需设置 `ANTIGRAVITY_OAUTH_CLIENT_SECRET`。macOS App 请将该配置保存在 `~/Library/Application Support/EasyLLM/.env` 并重启 App；详见[本地配置说明](./docs/USAGE.md#antigravity-oauth-本地配置)。
 
 ## 隐私与安全
 

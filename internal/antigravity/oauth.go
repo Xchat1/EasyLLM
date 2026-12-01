@@ -2,6 +2,7 @@ package antigravity
 
 import (
 	"crypto/rand"
+	"easyllm/internal/httputil"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -89,6 +90,7 @@ type PendingOAuthState struct {
 	CallbackPort   int                       `json:"callback_port"`
 	StateToken     string                    `json:"state_token"`
 	CallbackResult chan *OAuthCallbackResult `json:"-"`
+	server         *http.Server
 }
 
 func getClientCredentials() (string, string) {
@@ -132,10 +134,14 @@ func StartOAuthFlow() (*PendingOAuthState, error) {
 	}
 
 	oauthMu.Lock()
+	prevState := oauthState
 	oauthState = state
+	startCallbackServer(listener, state)
 	oauthMu.Unlock()
 
-	startCallbackServer(listener, state)
+	if prevState != nil && prevState.server != nil {
+		_ = prevState.server.Close()
+	}
 	return state, nil
 }
 
@@ -181,6 +187,7 @@ func startCallbackServer(listener net.Listener, state *PendingOAuthState) {
 	})
 
 	server = &http.Server{Handler: mux}
+	state.server = server
 	go func() {
 		_ = server.Serve(listener)
 	}()
@@ -291,6 +298,9 @@ func CancelOAuthFlow(loginID string) error {
 	}
 	oauthMu.Unlock()
 	if state != nil && (loginID == "" || state.LoginID == loginID) {
+		if state.server != nil {
+			_ = state.server.Close()
+		}
 		select {
 		case state.CallbackResult <- &OAuthCallbackResult{Error: "cancelled"}:
 		default:
@@ -301,9 +311,14 @@ func CancelOAuthFlow(loginID string) error {
 
 func clearOAuthState(loginID string) {
 	oauthMu.Lock()
-	defer oauthMu.Unlock()
+	var srv *http.Server
 	if oauthState != nil && oauthState.LoginID == loginID {
+		srv = oauthState.server
 		oauthState = nil
+	}
+	oauthMu.Unlock()
+	if srv != nil {
+		_ = srv.Close()
 	}
 }
 
@@ -326,14 +341,14 @@ func ExchangeCode(code, redirectURI string) (*TokenResponse, error) {
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := httputil.NewChatGPTClient(20 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("Token 交换网络失败: %w", err)
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return nil, fmt.Errorf("读取 Token 响应失败: %w", err)
 	}
@@ -378,14 +393,14 @@ func RefreshAccessToken(refreshToken string) (*TokenResponse, error) {
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := httputil.NewChatGPTClient(20 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("刷新 Token 网络失败: %w", err)
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return nil, fmt.Errorf("读取刷新响应失败: %w", err)
 	}
@@ -420,14 +435,14 @@ func FetchUserInfo(accessToken string) (*UserInfo, error) {
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := httputil.NewChatGPTClient(15 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("获取用户信息网络失败: %w", err)
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return nil, fmt.Errorf("读取用户信息失败: %w", err)
 	}

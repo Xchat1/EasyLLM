@@ -38,6 +38,12 @@ const routes = [
     meta: { title: 'Cursor', icon: '⚡' },
   },
   {
+    path: '/kiro',
+    name: 'kiro',
+    component: () => import('@/views/KiroView.vue'),
+    meta: { title: 'Kiro', icon: '👻' },
+  },
+  {
     path: '/openai',
     redirect: '/codex',
   },

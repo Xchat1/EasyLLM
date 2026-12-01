@@ -12,6 +12,17 @@
         </div>
       </div>
       <div class="stable-actions flex flex-wrap items-center gap-2 shrink-0">
+        <button
+          @click="detectLocalAgy"
+          :disabled="detectingLocalAgy"
+          class="btn btn-secondary header-action-btn border-amber-500/30 hover:border-amber-500/60 text-amber-200"
+          title="读取本机 agy CLI 当前使用的 OAuth 授权并导入"
+        >
+          <svg class="w-4 h-4" :class="{ 'animate-spin': detectingLocalAgy }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+          </svg>
+          {{ detectingLocalAgy ? '读取 agy 中...' : '读取本机 agy' }}
+        </button>
         <button @click="showImportModal = true" class="btn btn-secondary header-action-btn" title="批量导入账号">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
@@ -147,9 +158,12 @@
       <div class="text-4xl">🚀</div>
       <div class="text-base text-gray-300">暂无符合条件的 Antigravity 账号</div>
       <p class="text-xs text-gray-500 max-w-sm mx-auto">
-        点击右上角「OAuth 登录」直接通过 Google 授权接入，或通过「添加账号」导入已有的 Refresh Token。
+        可读取本机 agy CLI 当前授权，也可通过 Google OAuth 或 Refresh Token 添加账号。
       </p>
-      <div class="pt-2">
+      <div class="pt-2 flex flex-wrap items-center justify-center gap-2">
+        <button @click="detectLocalAgy" :disabled="detectingLocalAgy" class="btn btn-secondary btn-sm">
+          {{ detectingLocalAgy ? '读取中...' : '读取本机 agy' }}
+        </button>
         <button @click="openOAuthModal" class="btn btn-primary btn-sm">立即 OAuth 登录</button>
       </div>
     </div>
@@ -318,12 +332,12 @@
                 <div class="flex items-center justify-end gap-1">
                   <button
                     @click="activateAccount(acc)"
-                    :disabled="acc.active || activatingId === acc.id"
+                    :disabled="activatingId === acc.id"
                     class="btn btn-xs"
-                    :class="acc.active ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 font-semibold cursor-default' : 'btn-primary'"
-                    :title="acc.active ? '当前生效中' : '设为当前账号并同步到 Antigravity IDE、2.0 与 agy CLI'"
+                    :class="acc.active ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 font-semibold' : 'btn-primary'"
+                    :title="acc.active ? '重新同步当前账号授权到 Antigravity IDE、2.0 与 agy CLI' : '设为当前账号并同步到 Antigravity IDE、2.0 与 agy CLI'"
                   >
-                    {{ acc.active ? '生效中' : '设为当前' }}
+                    {{ activatingId === acc.id ? '同步中...' : acc.active ? '重新同步' : '设为当前' }}
                   </button>
                   <button @click="refreshAccount(acc)" :disabled="refreshingId === acc.id" class="btn btn-xs btn-secondary !px-1.5" title="刷新配额">
                     <svg class="w-3.5 h-3.5" :class="{ 'animate-spin': refreshingId === acc.id }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -512,7 +526,7 @@
                 :key="m.name"
                 class="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700/60"
               >
-                <span class="text-gray-300 truncate max-w-[150px]" :title="m.name">{{ m.display_name || m.name }}</span>
+                <span class="text-gray-300 truncate max-w-[150px]" :title="m.name">{{ m.display_name && m.display_name !== m.name ? `${m.display_name} (${m.name})` : m.name }}</span>
                 <span :class="getQuotaColorClass(m.percentage)" class="font-mono text-xs font-semibold">{{ m.percentage }}%</span>
               </div>
             </div>
@@ -529,15 +543,15 @@
           <!-- 主操作：设为当前 -->
           <button
             @click="activateAccount(acc)"
-            :disabled="acc.active || activatingId === acc.id"
+            :disabled="activatingId === acc.id"
             class="btn btn-sm"
-            :class="acc.active ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 font-semibold cursor-default' : 'btn-primary'"
-            :title="acc.active ? '当前生效中' : '设为当前账号并同步到 Antigravity IDE、2.0 与 agy CLI'"
+            :class="acc.active ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 font-semibold' : 'btn-primary'"
+            :title="acc.active ? '重新同步当前账号授权到 Antigravity IDE、2.0 与 agy CLI' : '设为当前账号并同步到 Antigravity IDE、2.0 与 agy CLI'"
           >
             <span v-if="activatingId === acc.id" class="animate-spin text-xs">⏳</span>
             <span v-else-if="acc.active" class="text-xs">✓</span>
             <span v-else class="text-xs">⚡</span>
-            <span>{{ acc.active ? '当前生效' : '设为当前' }}</span>
+            <span>{{ activatingId === acc.id ? '同步中...' : acc.active ? '重新同步' : '设为当前' }}</span>
           </button>
 
           <!-- 次级操作按钮组：标准高度 32px 图标按钮 -->
@@ -795,13 +809,12 @@
           </div>
 
           <div>
-            <label class="label">选择模型</label>
-            <select v-model="wakeupModal.model" class="input">
-              <option value="gemini-2.5-flash">Gemini 2.5 Flash (快速)</option>
-              <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
-              <option value="claude-3-5-sonnet">Claude 3.5 Sonnet</option>
-              <option value="claude-3-7-sonnet">Claude 3.7 Sonnet</option>
-            </select>
+            <label class="label">模型 ID</label>
+            <input v-model.trim="wakeupModal.model" class="input" list="antigravity-wakeup-models" placeholder="选择或输入模型 ID" />
+            <datalist id="antigravity-wakeup-models">
+              <option v-for="model in getExtraModels(wakeupModal.account)" :key="model.name" :value="model.name">{{ model.display_name || model.name }}</option>
+            </datalist>
+            <p class="mt-1 text-xs text-gray-400">候选项来自该账号已刷新的模型额度，也可手动输入模型 ID。</p>
           </div>
 
           <div>
@@ -827,7 +840,7 @@
 
         <div class="modal-footer">
           <button @click="wakeupModal.open = false" class="btn btn-secondary">关闭</button>
-          <button @click="runWakeup" :disabled="wakeupModal.running" class="btn btn-primary">
+          <button @click="runWakeup" :disabled="wakeupModal.running || !wakeupModal.model" class="btn btn-primary">
             {{ wakeupModal.running ? '调用中...' : '立即测试' }}
           </button>
         </div>
@@ -842,6 +855,7 @@ import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { antigravityAPI } from '@/api'
 
 const notify = inject('notify', (msg, type) => alert(msg))
+const confirmOperation = inject('confirmOperation')
 
 const accounts = ref([])
 const loading = ref(false)
@@ -852,6 +866,7 @@ const selectedIds = ref([])
 const activatingId = ref(null)
 const refreshingId = ref(null)
 const refreshingAll = ref(false)
+const detectingLocalAgy = ref(false)
 const expandedModels = ref({})
 const nowTimestamp = ref(Date.now())
 const autoRefreshMinutes = ref(0)
@@ -942,7 +957,7 @@ const accountModal = ref({
 const wakeupModal = ref({
   open: false,
   account: null,
-  model: 'gemini-2.5-flash',
+  model: '',
   prompt: 'ping',
   running: false,
   result: null,
@@ -958,6 +973,19 @@ async function loadAccounts() {
     notify('加载 Antigravity 账号失败: ' + err.message, 'error')
   } finally {
     loading.value = false
+  }
+}
+
+async function detectLocalAgy() {
+  detectingLocalAgy.value = true
+  try {
+    const res = await antigravityAPI.detectLocalAgy()
+    notify(res.message || '已读取本机 agy 授权', res.warning ? 'warning' : 'success')
+    await loadAccounts()
+  } catch (err) {
+    notify('读取本机 agy 授权失败: ' + err.message, 'error')
+  } finally {
+    detectingLocalAgy.value = false
   }
 }
 
@@ -996,7 +1024,7 @@ const filteredAccounts = computed(() => {
 })
 
 function getParsedQuotaModels(acc) {
-  if (!acc.quota_models_json) return []
+  if (!acc?.quota_models_json) return []
   try {
     const arr = JSON.parse(acc.quota_models_json)
     return Array.isArray(arr) ? arr : []
@@ -1160,7 +1188,14 @@ async function refreshAll() {
 // Delete Account
 async function deleteAccount(acc) {
   const name = getAccountDisplayName(acc)
-  if (!confirm(`确认删除「${name}」吗？`)) return
+  const confirmed = await requestOperationConfirm({
+    title: '删除账号',
+    message: `将永久删除 Antigravity 账号「${name}」。`,
+    details: '此操作只会从 EasyLLM 中移除账号记录，且无法撤销。',
+    confirmText: '删除账号',
+    tone: 'danger',
+  })
+  if (!confirmed) return
   try {
     await antigravityAPI.delete(acc.id)
     notify('删除成功', 'success')
@@ -1172,7 +1207,15 @@ async function deleteAccount(acc) {
 
 // Batch Delete
 async function deleteSelected() {
-  if (!confirm(`确认批量删除选中的 ${selectedIds.value.length} 个账号吗？`)) return
+  const count = selectedIds.value.length
+  const confirmed = await requestOperationConfirm({
+    title: '批量删除账号',
+    message: `将永久删除选中的 ${count} 个 Antigravity 账号。`,
+    details: '此操作无法撤销。',
+    confirmText: `删除 ${count} 个`,
+    tone: 'danger',
+  })
+  if (!confirmed) return
   try {
     await antigravityAPI.deleteMany(selectedIds.value)
     notify('批量删除成功', 'success')
@@ -1181,6 +1224,11 @@ async function deleteSelected() {
   } catch (err) {
     notify('批量删除失败: ' + err.message, 'error')
   }
+}
+
+async function requestOperationConfirm(options) {
+  if (typeof confirmOperation !== 'function') return false
+  return await confirmOperation(options)
 }
 
 // Copy Token
@@ -1368,7 +1416,7 @@ function openWakeupModal(acc) {
   wakeupModal.value = {
     open: true,
     account: acc,
-    model: 'gemini-2.5-flash',
+    model: '',
     prompt: 'ping',
     running: false,
     result: null,

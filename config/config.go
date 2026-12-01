@@ -94,11 +94,11 @@ func Load() *Config {
 				IPs:     []string{},
 			},
 		}
+		if instance.App.SecretKey == "" {
+			instance.App.SecretKey = generateRandomSecretKey()
+			log.Println("[WARNING] No SECRET_KEY set — generated a random one for this session. Set SECRET_KEY env var for persistent sessions.")
+		}
 	})
-	if instance.App.SecretKey == "" {
-		instance.App.SecretKey = generateRandomSecretKey()
-		log.Println("[WARNING] No SECRET_KEY set — generated a random one for this session. Set SECRET_KEY env var for persistent sessions.")
-	}
 	return instance
 }
 
@@ -121,6 +121,66 @@ func Get() *Config {
 		return Load()
 	}
 	return instance
+}
+
+func (c *Config) GetProxy() ProxyConfig {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.Proxy
+}
+
+func (c *Config) SetProxy(p ProxyConfig) {
+	c.mu.Lock()
+	c.Proxy = p
+	c.mu.Unlock()
+}
+
+func (c *Config) GetLogEnabled() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.Log.Enabled
+}
+
+func (c *Config) SetLogEnabled(enabled bool) {
+	c.mu.Lock()
+	c.Log.Enabled = enabled
+	c.mu.Unlock()
+}
+
+func (c *Config) GetIPBlacklist() IPBlacklistConfig {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	ips := make([]string, len(c.IPBlacklist.IPs))
+	copy(ips, c.IPBlacklist.IPs)
+	return IPBlacklistConfig{
+		Enabled: c.IPBlacklist.Enabled,
+		IPs:     ips,
+	}
+}
+
+func (c *Config) SetIPBlacklist(b IPBlacklistConfig) {
+	c.mu.Lock()
+	c.IPBlacklist.Enabled = b.Enabled
+	if b.IPs != nil {
+		cp := make([]string, len(b.IPs))
+		copy(cp, b.IPs)
+		c.IPBlacklist.IPs = cp
+	} else {
+		c.IPBlacklist.IPs = []string{}
+	}
+	c.mu.Unlock()
+}
+
+func (c *Config) GetSecretKey() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.App.SecretKey
+}
+
+func (c *Config) SetSecretKey(key string) {
+	c.mu.Lock()
+	c.App.SecretKey = key
+	c.mu.Unlock()
 }
 
 // Update updates config fields at runtime. Values from JSON are type-safe

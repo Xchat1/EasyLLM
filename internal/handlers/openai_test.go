@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"easyllm/internal/models"
+	openaiplatform "easyllm/internal/openai"
 	"easyllm/internal/storage"
 
 	"github.com/gin-gonic/gin"
@@ -196,6 +197,70 @@ func TestListAccountsDoesNotLeakSecrets(t *testing.T) {
 	}
 	if payload[0]["plan"] != "plus" {
 		t.Fatalf("expected plan to be inferred before secret fields are omitted, got %#v", payload[0]["plan"])
+	}
+}
+
+func TestDetectLocalCodexAccountCreatesThenUpdatesWithoutLeakingSecrets(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := setupOpenAIHandlerTestDB(t)
+	handler := NewOpenAIHandler(storage.NewOpenAIStorage(db), storage.NewCodexStorage(db))
+	idToken := testUnsignedJWT(t, map[string]interface{}{
+		"email": "local-codex@example.com",
+		"https://api.openai.com/auth": map[string]interface{}{
+			"chatgpt_account_id": "workspace-local",
+			"chatgpt_plan_type":  "plus",
+		},
+	})
+	accessToken := "access-one"
+	handler.detectLocalCodexCredential = func() (*openaiplatform.LocalCodexCredential, string, error) {
+		return &openaiplatform.LocalCodexCredential{
+			IDToken:      idToken,
+			AccessToken:  accessToken,
+			RefreshToken: "refresh-local",
+			AccountID:    "workspace-local",
+		}, "/tmp/codex/auth.json", nil
+	}
+
+	callDetect := func() map[string]any {
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/openai/detect-local-codex", nil)
+		handler.DetectLocalCodexAccount(ctx)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", recorder.Code, recorder.Body.String())
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		account, _ := payload["account"].(map[string]any)
+		for _, key := range []string{"access_token", "refresh_token", "id_token", "openai_auth_json", "api_key"} {
+			if _, exists := account[key]; exists {
+				t.Fatalf("response leaked %s", key)
+			}
+		}
+		return payload
+	}
+
+	first := callDetect()
+	if first["action"] != "created" || first["source_path"] != "/tmp/codex/auth.json" {
+		t.Fatalf("unexpected first response: %#v", first)
+	}
+	accessToken = "access-two"
+	second := callDetect()
+	if second["action"] != "updated" {
+		t.Fatalf("unexpected second response: %#v", second)
+	}
+
+	accounts, err := handler.storage.List()
+	if err != nil {
+		t.Fatalf("list accounts: %v", err)
+	}
+	if len(accounts) != 1 || accounts[0].AccessToken == nil || *accounts[0].AccessToken != "access-two" {
+		t.Fatalf("unexpected stored accounts: %+v", accounts)
+	}
+	if !accounts[0].IsCodexActive {
+		t.Fatal("detected local account should be marked Codex-active")
 	}
 }
 
@@ -650,7 +715,7 @@ func TestImportCPABytesReimportsSameEmailWithoutDuplicate(t *testing.T) {
 
 	sessionJSON := []byte(`{
 		"user": {"email": "fixture-user@example.com"},
-		"expires": "2026-10-02T07:11:09.740Z",
+		"expires": "2099-10-02T07:11:09.740Z",
 		"account": {
 			"id": "ff598c4d-ccaf-40c1-bfaa-cb94565764b1",
 			"planType": "k12",

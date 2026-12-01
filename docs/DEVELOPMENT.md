@@ -2,8 +2,8 @@
 
 ## 环境要求
 
-- Go 1.25+
-- Node.js 18+
+- Go 1.26+（仓库 `.go-version` 锁定 `1.26.10`）
+- Node.js 22+（仓库 `.nvmrc` 锁定 `22.23.4`）
 - `gcc` 或等价 C 编译工具链（SQLite CGO 依赖）
 - macOS App 打包需要 `swiftc`（可选）
 - Windows Release 打包需要 PowerShell、Node.js、Go 和可用的 CGO 编译工具链
@@ -69,13 +69,16 @@ CGO_ENABLED=1 go build -o easyllm .
 ```bash
 ./scripts/build-macos-app.sh
 open build/macos/EasyLLM.app
+
+# 构建并直接覆盖 /Applications/EasyLLM.app 后重启
+./scripts/build-macos-app.sh --restart
 ```
 
 生成 macOS Release zip：
 
 ```bash
-./scripts/build-macos-app.sh --package --version 2.0.0
-./scripts/check-release-archives.sh build/release/EasyLLM-2.0.0-macos-*.zip
+./scripts/build-macos-app.sh --package --version 2.0.3
+./scripts/check-release-archives.sh build/release/EasyLLM-2.0.3-macos-*.zip
 ```
 
 ### Windows Release
@@ -83,13 +86,13 @@ open build/macos/EasyLLM.app
 在 Windows / PowerShell 环境执行：
 
 ```powershell
-.\scripts\package-windows.ps1 -Version 2.0.0 -Arch amd64
+.\scripts\package-windows.ps1 -Version 2.0.3 -Arch amd64
 ```
 
 产物：
 
 ```text
-build/release/EasyLLM-2.0.0-windows-amd64.zip
+build/release/EasyLLM-2.0.3-windows-amd64.zip
 ```
 
 ## 本地配置
@@ -175,21 +178,21 @@ cd web && npm run build
 如需发布 macOS App：
 
 ```bash
-./scripts/build-macos-app.sh --package --version 2.0.0
-./scripts/check-release-archives.sh build/release/EasyLLM-2.0.0-macos-*.zip
+./scripts/build-macos-app.sh --package --version 2.0.3
+./scripts/check-release-archives.sh build/release/EasyLLM-2.0.3-macos-*.zip
 ```
 
 如需发布 Windows zip：
 
 ```powershell
-.\scripts\package-windows.ps1 -Version 2.0.0 -Arch amd64
+.\scripts\package-windows.ps1 -Version 2.0.3 -Arch amd64
 ```
 
 GitHub Release 自动打包：
 
 ```bash
-git tag -a v2.0.0 -m "v2.0.0"
-git push origin v2.0.0
+git tag -a v2.0.3 -m "v2.0.3"
+git push origin v2.0.3
 ```
 
 `.github/workflows/release.yml` 会构建并上传：

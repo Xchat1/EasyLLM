@@ -7,8 +7,6 @@ import (
 	"os"
 	"runtime/debug"
 	"strings"
-
-	"github.com/joho/godotenv"
 )
 
 func main() {
@@ -17,8 +15,9 @@ func main() {
 	debug.SetMemoryLimit(48 * 1024 * 1024)
 	debug.SetGCPercent(50)
 
-	// Load .env file if present
-	godotenv.Load()
+	if err := config.LoadEnv(); err != nil {
+		log.Fatalf("Failed to load environment: %v", err)
+	}
 
 	// Raise Go stdlib multipart limits so large batch imports (e.g. 3000 files)
 	// don't fail with "multipart: message too large" due to default max parts.
@@ -42,7 +41,7 @@ func main() {
 	cfg := config.Load()
 
 	// Ensure data directory exists
-	if err := os.MkdirAll(cfg.App.DataDir, 0755); err != nil {
+	if err := os.MkdirAll(cfg.App.DataDir, 0700); err != nil {
 		log.Fatalf("Failed to create data directory: %v", err)
 	}
 

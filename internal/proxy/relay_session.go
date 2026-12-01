@@ -8,6 +8,7 @@ import (
 	"hash/fnv"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,15 +16,17 @@ import (
 )
 
 const (
-	DefaultMaxSessions       = 256
-	DefaultMaxSessionBytes   = 512 * 1024 * 1024 // 512MB
-	DefaultSessionTTLHours = 168                       // 7 days
+	DefaultMaxSessions     = 256
+	DefaultMaxSessionBytes = 512 * 1024 * 1024 // 512MB
+	DefaultSessionTTLHours = 168               // 7 days
 )
 
 // DiskStore handles persistent storage of sessions and reasoning.
 type DiskStore struct {
+	mu           sync.Mutex
+	tmpSeq       uint64
 	root         string
-	sessionsDir string
+	sessionsDir  string
 	reasoningDir string
 	turnsDir     string
 }
@@ -32,7 +35,7 @@ type DiskStore struct {
 func NewDiskStore(root string) (*DiskStore, error) {
 	ds := &DiskStore{
 		root:         root,
-		sessionsDir: filepath.Join(root, "sessions"),
+		sessionsDir:  filepath.Join(root, "sessions"),
 		reasoningDir: filepath.Join(root, "reasoning"),
 		turnsDir:     filepath.Join(root, "turns"),
 	}
@@ -67,6 +70,12 @@ func (ds *DiskStore) turnPath(key uint64) string {
 
 // writeJSONAtomic writes JSON to disk atomically.
 func (ds *DiskStore) writeJSONAtomic(path string, v interface{}) error {
+	ds.mu.Lock()
+	defer ds.mu.Unlock()
+	return ds.writeJSONAtomicLocked(path, v)
+}
+
+func (ds *DiskStore) writeJSONAtomicLocked(path string, v interface{}) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal JSON: %w", err)
@@ -76,18 +85,39 @@ func (ds *DiskStore) writeJSONAtomic(path string, v interface{}) error {
 		return fmt.Errorf("failed to create directory: %w", err)
 	}
 
-	// Write to temporary file first, then rename atomically
-	tmpPath := path + ".tmp"
+	// Write to a unique temporary file first, then rename atomically
+	tmpPath := fmt.Sprintf("%s.%d.tmp", path, atomic.AddUint64(&ds.tmpSeq, 1))
 	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
 		return fmt.Errorf("failed to write temp file: %w", err)
 	}
 
 	if err := os.Rename(tmpPath, path); err != nil {
-		os.Remove(tmpPath)
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("failed to rename temp file: %w", err)
 	}
 
 	return nil
+}
+
+func (ds *DiskStore) removeFile(path string) {
+	ds.mu.Lock()
+	defer ds.mu.Unlock()
+	_ = os.Remove(path)
+}
+
+func (ds *DiskStore) touchFile(path string, unixMs int64) {
+	ds.mu.Lock()
+	defer ds.mu.Unlock()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var record map[string]interface{}
+	if json.Unmarshal(data, &record) != nil {
+		return
+	}
+	record["last_used_at_unix_ms"] = unixMs
+	_ = ds.writeJSONAtomicLocked(path, record)
 }
 
 // readJSON reads JSON from disk.
@@ -365,6 +395,10 @@ func (s *RelaySessionStore) insertSession(id string, messages []ChatMessage) {
 }
 
 func (s *RelaySessionStore) insertReasoning(callID string, reasoning string) {
+	bytes := len(callID) + len(reasoning)
+	if bytes > s.maxStoredBytes {
+		return
+	}
 	if old, ok := s.reasoning[callID]; ok {
 		s.storedBytes -= old.Bytes
 		delete(s.reasoning, callID)
@@ -377,7 +411,6 @@ func (s *RelaySessionStore) insertReasoning(callID string, reasoning string) {
 	}
 	s.reasoningOrder = order
 
-	bytes := len(callID) + len(reasoning)
 	now := time.Now()
 	value := reasoning
 	s.reasoning[callID] = &StoredString{
@@ -391,12 +424,12 @@ func (s *RelaySessionStore) insertReasoning(callID string, reasoning string) {
 	// Persist to disk if enabled
 	if s.disk != nil {
 		if err := s.disk.writeJSONAtomic(s.disk.reasoningPath(callID), map[string]interface{}{
-			"schema_version":     1,
-			"key":                callID,
-			"created_at_unix_ms": now.UnixMilli(),
+			"schema_version":       1,
+			"key":                  callID,
+			"created_at_unix_ms":   now.UnixMilli(),
 			"last_used_at_unix_ms": now.UnixMilli(),
-			"bytes":              bytes,
-			"value":              reasoning,
+			"bytes":                bytes,
+			"value":                reasoning,
 		}); err != nil {
 			// Log error but don't fail
 		}
@@ -404,6 +437,10 @@ func (s *RelaySessionStore) insertReasoning(callID string, reasoning string) {
 }
 
 func (s *RelaySessionStore) insertTurnReasoning(key uint64, reasoning string) {
+	bytes := 8 + len(reasoning) // uint64 key + string
+	if bytes > s.maxStoredBytes {
+		return
+	}
 	if old, ok := s.turnReasoning[key]; ok {
 		s.storedBytes -= old.Bytes
 		delete(s.turnReasoning, key)
@@ -416,7 +453,6 @@ func (s *RelaySessionStore) insertTurnReasoning(key uint64, reasoning string) {
 	}
 	s.turnOrder = order
 
-	bytes := 8 + len(reasoning) // uint64 key + string
 	now := time.Now()
 	value := reasoning
 	s.turnReasoning[key] = &StoredString{
@@ -430,12 +466,12 @@ func (s *RelaySessionStore) insertTurnReasoning(key uint64, reasoning string) {
 	// Persist to disk if enabled
 	if s.disk != nil {
 		if err := s.disk.writeJSONAtomic(s.disk.turnPath(key), map[string]interface{}{
-			"schema_version":     1,
-			"key":                fmt.Sprintf("%d", key),
-			"created_at_unix_ms": now.UnixMilli(),
+			"schema_version":       1,
+			"key":                  fmt.Sprintf("%d", key),
+			"created_at_unix_ms":   now.UnixMilli(),
 			"last_used_at_unix_ms": now.UnixMilli(),
-			"bytes":              bytes,
-			"value":              reasoning,
+			"bytes":                bytes,
+			"value":                reasoning,
 		}); err != nil {
 			// Log error but don't fail
 		}
@@ -535,7 +571,7 @@ func (s *RelaySessionStore) removeSessionEntry(id string) {
 	}
 	// Remove from disk if enabled
 	if s.disk != nil {
-		os.Remove(s.disk.sessionPath(id))
+		s.disk.removeFile(s.disk.sessionPath(id))
 	}
 }
 
@@ -553,7 +589,7 @@ func (s *RelaySessionStore) removeReasoningEntry(key string) {
 	s.reasoningOrder = order
 	// Remove from disk if enabled
 	if s.disk != nil {
-		os.Remove(s.disk.reasoningPath(key))
+		s.disk.removeFile(s.disk.reasoningPath(key))
 	}
 }
 
@@ -571,7 +607,7 @@ func (s *RelaySessionStore) removeTurnEntry(key uint64) {
 	s.turnOrder = order
 	// Remove from disk if enabled
 	if s.disk != nil {
-		os.Remove(s.disk.turnPath(key))
+		s.disk.removeFile(s.disk.turnPath(key))
 	}
 }
 
@@ -588,18 +624,8 @@ func (s *RelaySessionStore) touchSession(id string) {
 	}
 	s.sessionOrder = append(order, id)
 
-	// Disk update: snapshot path outside lock, write after return.
 	if s.disk != nil {
-		path := s.disk.sessionPath(id)
-		go func() {
-			if data, err := os.ReadFile(path); err == nil {
-				var record map[string]interface{}
-				if json.Unmarshal(data, &record) == nil {
-					record["last_used_at_unix_ms"] = now.UnixMilli()
-					s.disk.writeJSONAtomic(path, record)
-				}
-			}
-		}()
+		s.disk.touchFile(s.disk.sessionPath(id), now.UnixMilli())
 	}
 }
 
@@ -617,16 +643,7 @@ func (s *RelaySessionStore) touchReasoning(callID string) {
 	s.reasoningOrder = append(order, callID)
 
 	if s.disk != nil {
-		path := s.disk.reasoningPath(callID)
-		go func() {
-			if data, err := os.ReadFile(path); err == nil {
-				var record map[string]interface{}
-				if json.Unmarshal(data, &record) == nil {
-					record["last_used_at_unix_ms"] = now.UnixMilli()
-					s.disk.writeJSONAtomic(path, record)
-				}
-			}
-		}()
+		s.disk.touchFile(s.disk.reasoningPath(callID), now.UnixMilli())
 	}
 }
 
@@ -644,16 +661,7 @@ func (s *RelaySessionStore) touchTurnReasoning(key uint64) {
 	s.turnOrder = append(order, key)
 
 	if s.disk != nil {
-		path := s.disk.turnPath(key)
-		go func() {
-			if data, err := os.ReadFile(path); err == nil {
-				var record map[string]interface{}
-				if json.Unmarshal(data, &record) == nil {
-					record["last_used_at_unix_ms"] = now.UnixMilli()
-					s.disk.writeJSONAtomic(path, record)
-				}
-			}
-		}()
+		s.disk.touchFile(s.disk.turnPath(key), now.UnixMilli())
 	}
 }
 
@@ -707,6 +715,9 @@ func (s *RelaySessionStore) loadDiskIndex() {
 			}
 			s.sessionOrder = append(s.sessionOrder, responseID)
 		}
+		sort.Slice(s.sessionOrder, func(i, j int) bool {
+			return s.sessions[s.sessionOrder[i]].LastUsedAt.Before(s.sessions[s.sessionOrder[j]].LastUsedAt)
+		})
 	}
 
 	// Load reasoning
@@ -745,6 +756,9 @@ func (s *RelaySessionStore) loadDiskIndex() {
 			}
 			s.reasoningOrder = append(s.reasoningOrder, key)
 		}
+		sort.Slice(s.reasoningOrder, func(i, j int) bool {
+			return s.reasoning[s.reasoningOrder[i]].LastUsedAt.Before(s.reasoning[s.reasoningOrder[j]].LastUsedAt)
+		})
 	}
 
 	// Load turn reasoning
@@ -784,6 +798,9 @@ func (s *RelaySessionStore) loadDiskIndex() {
 			}
 			s.turnOrder = append(s.turnOrder, key)
 		}
+		sort.Slice(s.turnOrder, func(i, j int) bool {
+			return s.turnReasoning[s.turnOrder[i]].LastUsedAt.Before(s.turnReasoning[s.turnOrder[j]].LastUsedAt)
+		})
 	}
 }
 
@@ -895,11 +912,13 @@ func (s *RelaySessionStore) ClearAll() {
 
 	// Clear disk if enabled
 	if s.disk != nil {
+		s.disk.mu.Lock()
 		os.RemoveAll(s.disk.sessionsDir)
 		os.RemoveAll(s.disk.reasoningDir)
 		os.RemoveAll(s.disk.turnsDir)
 		os.MkdirAll(s.disk.sessionsDir, 0755)
 		os.MkdirAll(s.disk.reasoningDir, 0755)
 		os.MkdirAll(s.disk.turnsDir, 0755)
+		s.disk.mu.Unlock()
 	}
 }

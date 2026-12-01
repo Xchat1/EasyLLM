@@ -275,16 +275,16 @@ func ExtractOpenAIAuthJSON(idToken string) string {
 
 // createHTTPClient returns an HTTP client with optional proxy support
 func createHTTPClient() *http.Client {
-	cfg := config.Get()
+	proxyCfg := config.Get().GetProxy()
 	transport := &http.Transport{}
 
-	if cfg.Proxy.Enabled && cfg.Proxy.Host != "" {
-		proxyURLStr := fmt.Sprintf("http://%s:%d", cfg.Proxy.Host, cfg.Proxy.Port)
-		if cfg.Proxy.Username != "" {
+	if proxyCfg.Enabled && proxyCfg.Host != "" {
+		proxyURLStr := fmt.Sprintf("http://%s:%d", proxyCfg.Host, proxyCfg.Port)
+		if proxyCfg.Username != "" {
 			proxyURLStr = fmt.Sprintf("http://%s:%s@%s:%d",
-				url.QueryEscape(cfg.Proxy.Username),
-				url.QueryEscape(cfg.Proxy.Password),
-				cfg.Proxy.Host, cfg.Proxy.Port)
+				url.QueryEscape(proxyCfg.Username),
+				url.QueryEscape(proxyCfg.Password),
+				proxyCfg.Host, proxyCfg.Port)
 		}
 		if u, err := url.Parse(proxyURLStr); err == nil {
 			transport.Proxy = http.ProxyURL(u)

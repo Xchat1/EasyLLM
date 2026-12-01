@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"easyllm/internal/models"
 	"easyllm/internal/storage"
@@ -120,6 +122,61 @@ func TestAntigravityHandlerAccounts(t *testing.T) {
 	router.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Code)
+	}
+}
+
+func TestAntigravityDetectLocalAgyAccountCreatesThenUpdates(t *testing.T) {
+	db := newTestAntigravityDB(t)
+	store := storage.NewAntigravityStorage(db)
+	router := gin.New()
+	handler := NewAntigravityHandler(store)
+	detectionCount := 0
+	handler.detectLocalAgyAccount = func() (*models.AntigravityAccount, string, string, error) {
+		detectionCount++
+		displayName := "Local Agy User"
+		return &models.AntigravityAccount{
+			Email:           "local-agy@example.com",
+			DisplayName:     &displayName,
+			AccessToken:     fmt.Sprintf("access-%d", detectionCount),
+			RefreshToken:    "refresh-token",
+			ExpiryTimestamp: time.Now().Add(time.Hour).Unix(),
+			Status:          "active",
+			Active:          true,
+		}, "/tmp/jetski-standalone-oauth-token", "", nil
+	}
+	handler.refreshDetectedAgyAccount = func(account *models.AntigravityAccount) error {
+		return nil
+	}
+	handler.RegisterRoutes(router.Group("/api/v1"))
+
+	for index, expectedAction := range []string{"created", "updated"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/antigravity/detect-local-agy", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("request %d: expected 200, got %d: %s", index+1, w.Code, w.Body.String())
+		}
+		var response struct {
+			Action  string                    `json:"action"`
+			Account models.AntigravityAccount `json:"account"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+			t.Fatalf("request %d: decode response: %v", index+1, err)
+		}
+		if response.Action != expectedAction || !response.Account.Active {
+			t.Fatalf("request %d: unexpected response: %+v", index+1, response)
+		}
+	}
+
+	accounts, err := store.List()
+	if err != nil {
+		t.Fatalf("list accounts: %v", err)
+	}
+	if len(accounts) != 1 {
+		t.Fatalf("expected one upserted account, got %d", len(accounts))
+	}
+	if accounts[0].AccessToken != "access-2" || !accounts[0].Active {
+		t.Fatalf("expected updated local agy account, got %+v", accounts[0])
 	}
 }
 

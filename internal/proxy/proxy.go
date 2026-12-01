@@ -54,10 +54,12 @@ func (p *CodexProxy) ProxyRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var streamForced bool
 	if !passthrough {
 		// Normalize body for chatgpt.com Codex backend requirements.
-		body, _ = normalizeCodexBody(body)
+		body, streamForced = normalizeCodexBody(body)
 	}
+	clientWantsSSE := strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream")
 
 	upstreamURL := buildUpstreamURL(r.URL.Path, r.URL.RawQuery)
 	maxAttempts := 1
@@ -65,12 +67,12 @@ func (p *CodexProxy) ProxyRequest(w http.ResponseWriter, r *http.Request) {
 		maxAttempts = p.poolMaxRetryAttempts()
 	}
 	tried := map[string]bool{}
-	if entry != nil && entry.accessToken != "" {
-		tried[entry.accessToken] = true
+	if tok, _ := p.entryAuth(entry); tok != "" {
+		tried[tok] = true
 	}
 
 	for attempt := 0; attempt < maxAttempts; attempt++ {
-		upstreamReq, err := http.NewRequest(r.Method, upstreamURL, bytes.NewReader(body))
+		upstreamReq, err := http.NewRequestWithContext(r.Context(), r.Method, upstreamURL, bytes.NewReader(body))
 		if err != nil {
 			p.recordCall(entry, r, body, http.StatusInternalServerError, passthrough, start, "Failed to create upstream request")
 			writeError(w, http.StatusInternalServerError, "Failed to create upstream request", "internal_error")
@@ -90,12 +92,13 @@ func (p *CodexProxy) ProxyRequest(w http.ResponseWriter, r *http.Request) {
 				upstreamReq.Header.Add(key, v)
 			}
 		}
+		accessToken, chatgptAccountID := p.entryAuth(entry)
 		if !passthrough {
-			upstreamReq.Header.Set("Authorization", "Bearer "+entry.accessToken)
+			upstreamReq.Header.Set("Authorization", "Bearer "+accessToken)
 		}
 
-		if entry.chatgptAccountID != "" {
-			upstreamReq.Header.Set("chatgpt-account-id", entry.chatgptAccountID)
+		if chatgptAccountID != "" {
+			upstreamReq.Header.Set("chatgpt-account-id", chatgptAccountID)
 		}
 
 		setCodexCLIHeaders(upstreamReq)
@@ -107,7 +110,9 @@ func (p *CodexProxy) ProxyRequest(w http.ResponseWriter, r *http.Request) {
 					releasePoolEntry(reservedEntry)
 					entry = next
 					reservedEntry = next
-					tried[entry.accessToken] = true
+					if tok, _ := p.entryAuth(entry); tok != "" {
+						tried[tok] = true
+					}
 					continue
 				}
 			}
@@ -123,14 +128,18 @@ func (p *CodexProxy) ProxyRequest(w http.ResponseWriter, r *http.Request) {
 				if isUsageLimitReached(resp.StatusCode, errBody) {
 					p.markPoolEntryUsageLimited(entry, errBody)
 				} else if isRetryableAuthFailure(resp.StatusCode, errBody) && p.refreshPoolEntryToken(entry) {
-					tried[entry.accessToken] = true
+					if tok, _ := p.entryAuth(entry); tok != "" {
+						tried[tok] = true
+					}
 					continue
 				}
 				if next := p.pickEntryExcludingReserved(tried); next != nil {
 					releasePoolEntry(reservedEntry)
 					entry = next
 					reservedEntry = next
-					tried[entry.accessToken] = true
+					if tok, _ := p.entryAuth(entry); tok != "" {
+						tried[tok] = true
+					}
 					continue
 				}
 			}
@@ -169,6 +178,22 @@ func (p *CodexProxy) ProxyRequest(w http.ResponseWriter, r *http.Request) {
 			w.Write(respBody) //nolint:errcheck
 			p.recordCall(entry, r, body, resp.StatusCode, passthrough, start, "")
 			return
+		}
+
+		// If the client requested non-streaming JSON (streamForced && !clientWantsSSE),
+		// aggregate the SSE response into a single JSON response object if possible.
+		if streamForced && !clientWantsSSE && strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
+			finalJSON, ok := extractCompletedResponseFromSSE(resp.Body)
+			_ = resp.Body.Close()
+			if ok {
+				copyResponseHeaders(w, resp)
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Content-Length", fmt.Sprintf("%d", len(finalJSON)))
+				w.WriteHeader(resp.StatusCode)
+				w.Write(finalJSON) //nolint:errcheck
+				p.recordCall(entry, r, body, resp.StatusCode, passthrough, start, "")
+				return
+			}
 		}
 
 		copyResponseHeaders(w, resp)
@@ -277,11 +302,11 @@ func (p *CodexProxy) ProxyChatCompletions(w http.ResponseWriter, r *http.Request
 
 	var lastText string
 	tried := map[string]bool{}
-	if entry != nil {
-		tried[entry.accessToken] = true
+	if tok, _ := p.entryAuth(entry); tok != "" {
+		tried[tok] = true
 	}
 	for attempt := 0; attempt < maxAttempts; attempt++ {
-		upReq, err := http.NewRequest(http.MethodPost, upstreamURL, bytes.NewReader(upBytes))
+		upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, upstreamURL, bytes.NewReader(upBytes))
 		if err != nil {
 			p.recordCall(entry, r, raw, http.StatusInternalServerError, passthrough, start, "Failed to create upstream request")
 			writeError(w, http.StatusInternalServerError, "Failed to create upstream request", "internal_error")
@@ -299,13 +324,14 @@ func (p *CodexProxy) ProxyChatCompletions(w http.ResponseWriter, r *http.Request
 			}
 		}
 		upReq.Header.Set("Content-Type", "application/json")
+		accessToken, chatgptAccountID := p.entryAuth(entry)
 		if !passthrough {
-			upReq.Header.Set("Authorization", "Bearer "+entry.accessToken)
+			upReq.Header.Set("Authorization", "Bearer "+accessToken)
 		} else if auth := r.Header.Get("Authorization"); auth != "" {
 			upReq.Header.Set("Authorization", auth)
 		}
-		if entry.chatgptAccountID != "" {
-			upReq.Header.Set("chatgpt-account-id", entry.chatgptAccountID)
+		if chatgptAccountID != "" {
+			upReq.Header.Set("chatgpt-account-id", chatgptAccountID)
 		}
 		setCodexCLIHeaders(upReq)
 		upReq.Header.Set("Accept", "text/event-stream")
@@ -317,7 +343,9 @@ func (p *CodexProxy) ProxyChatCompletions(w http.ResponseWriter, r *http.Request
 					releasePoolEntry(reservedEntry)
 					entry = next
 					reservedEntry = next
-					tried[entry.accessToken] = true
+					if tok, _ := p.entryAuth(entry); tok != "" {
+						tried[tok] = true
+					}
 					continue
 				}
 			}
@@ -334,14 +362,18 @@ func (p *CodexProxy) ProxyChatCompletions(w http.ResponseWriter, r *http.Request
 				if isUsageLimitReached(resp.StatusCode, body) {
 					p.markPoolEntryUsageLimited(entry, body)
 				} else if isRetryableAuthFailure(resp.StatusCode, body) && p.refreshPoolEntryToken(entry) {
-					tried[entry.accessToken] = true
+					if tok, _ := p.entryAuth(entry); tok != "" {
+						tried[tok] = true
+					}
 					continue
 				}
 				if next := p.pickEntryExcludingReserved(tried); next != nil {
 					releasePoolEntry(reservedEntry)
 					entry = next
 					reservedEntry = next
-					tried[entry.accessToken] = true
+					if tok, _ := p.entryAuth(entry); tok != "" {
+						tried[tok] = true
+					}
 					continue
 				}
 			}
@@ -376,7 +408,13 @@ func (p *CodexProxy) ProxyChatCompletions(w http.ResponseWriter, r *http.Request
 				lastText = t
 			}
 		}
+		scanErr := sc.Err()
 		_ = resp.Body.Close()
+		if scanErr != nil && lastText == "" {
+			p.recordCall(entry, r, raw, http.StatusBadGateway, passthrough, start, scanErr.Error())
+			writeError(w, http.StatusBadGateway, fmt.Sprintf("Failed to read upstream stream: %v", scanErr), "upstream_error")
+			return
+		}
 		break
 	}
 

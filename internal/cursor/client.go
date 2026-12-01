@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -90,14 +91,14 @@ type cursorUsageSummaryResponse struct {
 	LimitType         string `json:"limitType"`
 	IsUnlimited       bool   `json:"isUnlimited"`
 	IndividualUsage   struct {
-		Plan struct {
-			Enabled          bool `json:"enabled"`
-			Used             int  `json:"used"`
-			Limit            int  `json:"limit"`
-			Remaining        int  `json:"remaining"`
-			AutoPercentUsed  int  `json:"autoPercentUsed"`
-			ApiPercentUsed   int  `json:"apiPercentUsed"`
-			TotalPercentUsed int  `json:"totalPercentUsed"`
+		Plan *struct {
+			Enabled          bool    `json:"enabled"`
+			Used             int     `json:"used"`
+			Limit            int     `json:"limit"`
+			Remaining        int     `json:"remaining"`
+			AutoPercentUsed  float64 `json:"autoPercentUsed"`
+			ApiPercentUsed   float64 `json:"apiPercentUsed"`
+			TotalPercentUsed float64 `json:"totalPercentUsed"`
 		} `json:"plan"`
 		OnDemand struct {
 			Enabled   bool `json:"enabled"`
@@ -111,6 +112,17 @@ type cursorUsageSummaryResponse struct {
 type cursorStripeResponse struct {
 	MembershipType     string `json:"membershipType"`
 	SubscriptionStatus string `json:"subscriptionStatus"`
+}
+
+func parseUsageSummary(body []byte) (*cursorUsageSummaryResponse, error) {
+	var summary cursorUsageSummaryResponse
+	if err := json.Unmarshal(body, &summary); err != nil {
+		return nil, fmt.Errorf("解析使用概览失败: %w", err)
+	}
+	if summary.IndividualUsage.Plan == nil {
+		return nil, fmt.Errorf("Cursor 使用概览未包含支持的套餐额度数据")
+	}
+	return &summary, nil
 }
 
 // FetchAccountQuota queries Cursor API and updates account metrics
@@ -161,9 +173,12 @@ func FetchAccountQuota(account *models.CursorAccount) error {
 		return err
 	}
 
-	var summary cursorUsageSummaryResponse
-	if err := json.Unmarshal(bodyBytes, &summary); err != nil {
-		return fmt.Errorf("解析使用概览失败: %w", err)
+	summary, err := parseUsageSummary(bodyBytes)
+	if err != nil {
+		account.Status = "error"
+		msg := err.Error()
+		account.StatusMessage = &msg
+		return err
 	}
 
 	account.Status = "active"
@@ -195,9 +210,11 @@ func FetchAccountQuota(account *models.CursorAccount) error {
 	account.OnDemandUsedCents = summary.IndividualUsage.OnDemand.Used
 	account.OnDemandLimitCents = summary.IndividualUsage.OnDemand.Limit
 
-	account.AutoPercentUsed = summary.IndividualUsage.Plan.AutoPercentUsed
-	account.ApiPercentUsed = summary.IndividualUsage.Plan.ApiPercentUsed
-	account.TotalPercentUsed = summary.IndividualUsage.Plan.TotalPercentUsed
+	// Cursor may return fractional percentages. Stored account metrics remain
+	// whole percentages for compatibility with existing databases and clients.
+	account.AutoPercentUsed = int(math.Round(summary.IndividualUsage.Plan.AutoPercentUsed))
+	account.ApiPercentUsed = int(math.Round(summary.IndividualUsage.Plan.ApiPercentUsed))
+	account.TotalPercentUsed = int(math.Round(summary.IndividualUsage.Plan.TotalPercentUsed))
 
 	rawStr := string(bodyBytes)
 	account.RawUsageJSON = &rawStr

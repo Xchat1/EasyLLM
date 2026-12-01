@@ -165,10 +165,33 @@ type relayConfigUpdateRequest struct {
 	SessionTTLHours  int
 }
 
-func applyRelayConfigUpdate(config *RelayConfig, req relayConfigUpdateRequest) *RelayConfig {
-	if config == nil {
-		config = DefaultRelayConfig()
+// CloneRelayConfig returns a deep copy of a RelayConfig.
+func CloneRelayConfig(src *RelayConfig) *RelayConfig {
+	if src == nil {
+		return DefaultRelayConfig()
 	}
+	dst := *src
+	if src.Upstreams != nil {
+		dst.Upstreams = make([]RelayUpstream, len(src.Upstreams))
+		copy(dst.Upstreams, src.Upstreams)
+	}
+	if src.ModelMap != nil {
+		dst.ModelMap = make(map[string]string, len(src.ModelMap))
+		for k, v := range src.ModelMap {
+			dst.ModelMap[k] = v
+		}
+	}
+	if src.ToolDenylist != nil {
+		dst.ToolDenylist = make(map[string]bool, len(src.ToolDenylist))
+		for k, v := range src.ToolDenylist {
+			dst.ToolDenylist[k] = v
+		}
+	}
+	return &dst
+}
+
+func applyRelayConfigUpdate(config *RelayConfig, req relayConfigUpdateRequest) *RelayConfig {
+	config = CloneRelayConfig(config)
 
 	if req.Upstreams != nil {
 		config.Upstreams = normalizeRelayUpstreams(req.Upstreams)

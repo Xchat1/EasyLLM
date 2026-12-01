@@ -56,24 +56,41 @@ func NewChatGPTTransport() *http.Transport {
 		TLSHandshakeTimeout:   12 * time.Second,
 		ResponseHeaderTimeout: 120 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
-	}
-	if proxyURL := proxyURLFromConfig(); proxyURL != nil {
-		transport.Proxy = http.ProxyURL(proxyURL)
+		Proxy:                 DynamicProxyFromConfig,
 	}
 	return transport
 }
 
+// DynamicProxyFromConfig resolves the configured HTTP proxy dynamically on each request.
+// Requests targeting loopback addresses (localhost, 127.0.0.1, ::1) always bypass the proxy.
+func DynamicProxyFromConfig(req *http.Request) (*url.URL, error) {
+	if req != nil && req.URL != nil {
+		host := strings.ToLower(req.URL.Hostname())
+		if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+			return nil, nil
+		}
+	}
+	if proxyURL := proxyURLFromConfig(); proxyURL != nil {
+		return proxyURL, nil
+	}
+	return nil, nil
+}
+
 func proxyURLFromConfig() *url.URL {
 	cfg := config.Get()
-	if cfg == nil || !cfg.Proxy.Enabled || strings.TrimSpace(cfg.Proxy.Host) == "" {
+	if cfg == nil {
 		return nil
 	}
-	proxyURLStr := fmt.Sprintf("http://%s:%d", cfg.Proxy.Host, cfg.Proxy.Port)
-	if cfg.Proxy.Username != "" {
+	proxyCfg := cfg.GetProxy()
+	if !proxyCfg.Enabled || strings.TrimSpace(proxyCfg.Host) == "" {
+		return nil
+	}
+	proxyURLStr := fmt.Sprintf("http://%s:%d", proxyCfg.Host, proxyCfg.Port)
+	if proxyCfg.Username != "" {
 		proxyURLStr = fmt.Sprintf("http://%s:%s@%s:%d",
-			url.QueryEscape(cfg.Proxy.Username),
-			url.QueryEscape(cfg.Proxy.Password),
-			cfg.Proxy.Host, cfg.Proxy.Port)
+			url.QueryEscape(proxyCfg.Username),
+			url.QueryEscape(proxyCfg.Password),
+			proxyCfg.Host, proxyCfg.Port)
 	}
 	u, err := url.Parse(proxyURLStr)
 	if err != nil {

@@ -25,7 +25,12 @@ func TestGPT56CodexModelIDsExposeThreeSeriesModels(t *testing.T) {
 func TestGPT6CodexModelIDs(t *testing.T) {
 	got := GPT6CodexModelIDs()
 	want := []string{
+		CodexModelGPT62Sol,
+		CodexModelGPT62Astra,
+		CodexModelGPT61Terra,
+		CodexModelGPT61Sol,
 		CodexModelGPT6Astra,
+		CodexModelGPT6Sol,
 		CodexModelGPT6Luna,
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -36,7 +41,12 @@ func TestGPT6CodexModelIDs(t *testing.T) {
 func TestSupportedCodexModelIDs(t *testing.T) {
 	got := SupportedCodexModelIDs()
 	want := []string{
+		CodexModelGPT62Sol,
+		CodexModelGPT62Astra,
+		CodexModelGPT61Terra,
+		CodexModelGPT61Sol,
 		CodexModelGPT6Astra,
+		CodexModelGPT6Sol,
 		CodexModelGPT6Luna,
 		CodexModelGPT56Sol,
 		CodexModelGPT56Terra,
@@ -64,7 +74,12 @@ func TestGPT56CompatibleCodexModelIDsIncludesAlias(t *testing.T) {
 func TestPreferredCodexModelOrder(t *testing.T) {
 	got := PreferredCodexModelOrder()
 	want := []string{
+		CodexModelGPT62Sol,
+		CodexModelGPT62Astra,
+		CodexModelGPT61Terra,
+		CodexModelGPT61Sol,
 		CodexModelGPT6Astra,
+		CodexModelGPT6Sol,
 		CodexModelGPT6Luna,
 		CodexModelGPT56Sol,
 		CodexModelGPT56,
@@ -79,7 +94,12 @@ func TestPreferredCodexModelOrder(t *testing.T) {
 
 func TestIsSupportedCodexModel(t *testing.T) {
 	for _, id := range []string{
+		CodexModelGPT62Sol,
+		CodexModelGPT62Astra,
+		CodexModelGPT61Terra,
+		CodexModelGPT61Sol,
 		CodexModelGPT6Astra,
+		CodexModelGPT6Sol,
 		CodexModelGPT6Luna,
 		CodexModelGPT56Sol,
 		CodexModelGPT56Terra,

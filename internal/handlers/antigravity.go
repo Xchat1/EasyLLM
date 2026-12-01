@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -17,18 +18,22 @@ import (
 )
 
 type AntigravityHandler struct {
-	storage                 *storage.AntigravityStorage
-	injectAccountToLocalIDE func(*models.AntigravityAccount) ([]string, error)
-	injectAccountToAG2      func(*models.AntigravityAccount) ([]string, error)
-	syncAccountToLocalCLI   func(*models.AntigravityAccount) error
+	storage                   *storage.AntigravityStorage
+	injectAccountToLocalIDE   func(*models.AntigravityAccount) ([]string, error)
+	injectAccountToAG2        func(*models.AntigravityAccount) ([]string, error)
+	syncAccountToLocalCLI     func(*models.AntigravityAccount) error
+	detectLocalAgyAccount     func() (*models.AntigravityAccount, string, string, error)
+	refreshDetectedAgyAccount func(*models.AntigravityAccount) error
 }
 
 func NewAntigravityHandler(s *storage.AntigravityStorage) *AntigravityHandler {
 	return &AntigravityHandler{
-		storage:                 s,
-		injectAccountToLocalIDE: antigravity.InjectAccountToLocalIDE,
-		injectAccountToAG2:      antigravity.InjectAccountToLocalAntigravity2,
-		syncAccountToLocalCLI:   antigravity.SyncAccountToLocalCLI,
+		storage:                   s,
+		injectAccountToLocalIDE:   antigravity.InjectAccountToLocalIDE,
+		injectAccountToAG2:        antigravity.InjectAccountToLocalAntigravity2,
+		syncAccountToLocalCLI:     antigravity.SyncAccountToLocalCLI,
+		detectLocalAgyAccount:     antigravity.DetectLocalAgyAccount,
+		refreshDetectedAgyAccount: antigravity.RefreshAccountQuota,
 	}
 }
 
@@ -45,6 +50,7 @@ func (h *AntigravityHandler) RegisterRoutes(rg *gin.RouterGroup) {
 		ag.POST("/accounts/:id/refresh", h.RefreshAccount)
 		ag.POST("/accounts/refresh-all", h.RefreshAllAccounts)
 		ag.POST("/accounts/:id/wakeup", h.WakeupAccount)
+		ag.POST("/detect-local-agy", h.DetectLocalAgyAccount)
 
 		ag.POST("/oauth/start", h.StartOAuth)
 		ag.POST("/oauth/complete", h.CompleteOAuth)
@@ -54,6 +60,82 @@ func (h *AntigravityHandler) RegisterRoutes(rg *gin.RouterGroup) {
 		ag.POST("/accounts/import", h.ImportAccounts)
 		ag.GET("/accounts/export", h.ExportAccounts)
 	}
+}
+
+// DetectLocalAgyAccount imports the OAuth credential currently used by the
+// local agy CLI. The source credential file is only read and never modified.
+func (h *AntigravityHandler) DetectLocalAgyAccount(c *gin.Context) {
+	detected, sourcePath, detectionWarning, err := h.detectLocalAgyAccount()
+	if err != nil {
+		c.JSON(http.StatusBadRequest, models.APIError{Error: err.Error(), Code: "DETECT_FAILED"})
+		return
+	}
+
+	action := "created"
+	account := detected
+	existing, lookupErr := h.storage.GetByEmail(detected.Email)
+	if lookupErr == nil && existing != nil {
+		action = "updated"
+		account = existing
+		account.Email = detected.Email
+		account.AccessToken = detected.AccessToken
+		account.RefreshToken = detected.RefreshToken
+		account.IDToken = detected.IDToken
+		account.ExpiresIn = detected.ExpiresIn
+		account.ExpiryTimestamp = detected.ExpiryTimestamp
+		account.Status = "active"
+		account.StatusMessage = detected.StatusMessage
+		if detected.DisplayName != nil && strings.TrimSpace(*detected.DisplayName) != "" && *detected.DisplayName != "本机 agy 授权" {
+			account.DisplayName = detected.DisplayName
+		}
+		if detected.Picture != nil && strings.TrimSpace(*detected.Picture) != "" {
+			account.Picture = detected.Picture
+		}
+	} else if lookupErr != nil && !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
+		c.JSON(http.StatusInternalServerError, models.APIError{Error: lookupErr.Error(), Code: "STORAGE_ERROR"})
+		return
+	} else {
+		account.ID = uuid.New().String()
+	}
+
+	quotaWarning := ""
+	if err := h.refreshDetectedAgyAccount(account); err != nil {
+		quotaWarning = err.Error()
+	}
+	if err := h.storage.Save(account); err != nil {
+		c.JSON(http.StatusInternalServerError, models.APIError{Error: err.Error(), Code: "STORAGE_ERROR"})
+		return
+	}
+	if err := h.storage.SetActive(account.ID); err != nil {
+		c.JSON(http.StatusInternalServerError, models.APIError{Error: err.Error(), Code: "STORAGE_ERROR"})
+		return
+	}
+	account.Active = true
+
+	warnings := make([]string, 0, 2)
+	if strings.TrimSpace(detectionWarning) != "" {
+		warnings = append(warnings, detectionWarning)
+	}
+	if strings.TrimSpace(quotaWarning) != "" {
+		warnings = append(warnings, "配额刷新失败: "+quotaWarning)
+	}
+	warning := strings.Join(warnings, "；")
+	verb := "导入"
+	if action == "updated" {
+		verb = "更新"
+	}
+	message := fmt.Sprintf("已从本机 agy 授权%s账号: %s", verb, account.Email)
+	if warning != "" {
+		message += "（凭据已保存，但部分信息读取失败）"
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success":     true,
+		"action":      action,
+		"account":     account,
+		"source_path": sourcePath,
+		"warning":     warning,
+		"message":     message,
+	})
 }
 
 func (h *AntigravityHandler) ListAccounts(c *gin.Context) {

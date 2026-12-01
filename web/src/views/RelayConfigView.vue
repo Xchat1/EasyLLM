@@ -166,7 +166,7 @@
             v-model="globalConfig.default_model"
             type="text"
             class="input"
-            placeholder="gpt-6-astra"
+            placeholder="gpt-6.2-astra"
           />
           <p class="mt-1 text-xs text-gray-500">未在映射表中的 Codex 模型名将自动使用此默认上游模型</p>
         </div>
@@ -187,7 +187,7 @@
                 type="button"
                 @click="fillSampleModelMap"
                 class="btn btn-xs btn-secondary text-blue-400 hover:text-blue-300"
-                title="填入推荐的 GPT-6 / 5.6 模型映射示例"
+                title="填入推荐的 GPT-6.2 / GPT-6 模型映射示例"
               >
                 + 填入示例
               </button>
@@ -206,10 +206,10 @@
             v-model="globalConfig.model_map_json"
             class="input font-mono text-sm"
             rows="6"
-            placeholder='{"gpt-6-astra": "upstream-reasoner", "gpt-6-luna": "upstream-chat", "gpt-5.6-sol": "upstream-reasoner", "gpt-5.6-terra": "upstream-chat", "gpt-5.6-luna": "upstream-fast"}'
+            placeholder='{"gpt-6.2-astra": "upstream-reasoner", "gpt-6.2-sol": "upstream-reasoner", "gpt-6-astra": "upstream-reasoner", "gpt-6.1-sol": "upstream-reasoner", "gpt-6.1-terra": "upstream-chat", "gpt-6-luna": "upstream-chat"}'
           />
           <div class="flex items-center justify-between text-xs text-gray-500 mt-1.5">
-            <span>支持 GPT-6 Astra / Luna，GPT-5.6 Sol / Terra / Luna 等标准模型名</span>
+            <span>模型名可自行填写，实际可用模型取决于上游和账号权限</span>
             <span v-if="jsonValidationText" :class="jsonValid ? 'text-emerald-400 font-mono font-medium' : 'text-red-400 font-mono font-medium'">
               {{ jsonValidationText }}
             </span>
@@ -436,7 +436,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, inject } from 'vue'
-import { relayAPI } from '@/api'
+import { openaiAPI, relayAPI } from '@/api'
 import { localRelayServiceURL } from '@/lib/runtime'
 
 // ── State ──────────────────────────────────────────────────────
@@ -563,23 +563,36 @@ async function removeUpstream(idx) {
   upstreams.value.splice(idx, 1)
 }
 
-const supportedCodexModels = [
+const fallbackCodexModels = [
+  { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' },
+  { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
   { id: 'gpt-6-astra', label: 'GPT-6 Astra' },
+  { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol' },
+  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra' },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
-  { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' },
-  { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra' },
-  { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna' },
 ]
+const cachedCodexModels = ref([])
+const supportedCodexModels = computed(() => cachedCodexModels.value.length ? cachedCodexModels.value : fallbackCodexModels)
+
+async function loadCachedCodexModels() {
+  try {
+    const data = await openaiAPI.getAvailableModels()
+    if (Array.isArray(data.models)) cachedCodexModels.value = data.models
+  } catch {
+    // The bundled examples remain available if the local cache is unavailable.
+  }
+}
 
 function fillSampleModelMap() {
   globalConfig.value.model_map_json = JSON.stringify({
+    'gpt-6.2-astra': 'deepseek-reasoner',
+    'gpt-6.2-sol': 'deepseek-reasoner',
     'gpt-6-astra': 'deepseek-reasoner',
-    'gpt-6-luna': 'deepseek-chat',
-    'gpt-5.6-sol': 'deepseek-reasoner',
-    'gpt-5.6-terra': 'deepseek-chat',
-    'gpt-5.6-luna': 'deepseek-chat'
+    'gpt-6.1-sol': 'deepseek-reasoner',
+    'gpt-6.1-terra': 'deepseek-chat',
+    'gpt-6-luna': 'deepseek-chat'
   }, null, 2)
-  notify('已填入 GPT-6 / 5.6 模型映射示例', 'info')
+  notify('已填入 GPT-6.2 / GPT-6 模型映射示例', 'info')
 }
 
 function formatModelMapJSON() {
@@ -867,7 +880,11 @@ function disconnectLogStream() {
 
 function connectLogStream() {
   disconnectLogStream()
-  logEventSource = new EventSource('/api/v1/relay/logs/stream')
+  const token = localStorage.getItem('easyllm_token')
+  const streamURL = token
+    ? `/api/v1/relay/logs/stream?token=${encodeURIComponent(token)}`
+    : '/api/v1/relay/logs/stream'
+  logEventSource = new EventSource(streamURL)
 
   logEventSource.addEventListener('ready', (event) => {
     try {
@@ -937,6 +954,7 @@ async function requestOperationConfirm(options) {
 }
 
 onMounted(() => {
+  loadCachedCodexModels()
   loadConfig()
   loadLogs()
   connectLogStream()

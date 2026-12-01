@@ -1,7 +1,12 @@
 package openai
 
 const (
+	CodexModelGPT62Sol   = "gpt-6.2-sol"
+	CodexModelGPT62Astra = "gpt-6.2-astra"
+	CodexModelGPT61Terra = "gpt-6.1-terra"
+	CodexModelGPT61Sol   = "gpt-6.1-sol"
 	CodexModelGPT6Astra  = "gpt-6-astra"
+	CodexModelGPT6Sol    = "gpt-6-sol"
 	CodexModelGPT6Luna   = "gpt-6-luna"
 	CodexModelGPT56      = "gpt-5.6"
 	CodexModelGPT56Sol   = "gpt-5.6-sol"
@@ -13,7 +18,12 @@ const (
 const CodexDefaultModel = CodexModelGPT56Sol
 
 var codexGPT6ModelIDs = []string{
+	CodexModelGPT62Sol,
+	CodexModelGPT62Astra,
+	CodexModelGPT61Terra,
+	CodexModelGPT61Sol,
 	CodexModelGPT6Astra,
+	CodexModelGPT6Sol,
 	CodexModelGPT6Luna,
 }
 
@@ -31,7 +41,12 @@ var codexGPT56CompatibleModelIDs = []string{
 }
 
 var codexSupportedModelIDs = []string{
+	CodexModelGPT62Sol,
+	CodexModelGPT62Astra,
+	CodexModelGPT61Terra,
+	CodexModelGPT61Sol,
 	CodexModelGPT6Astra,
+	CodexModelGPT6Sol,
 	CodexModelGPT6Luna,
 	CodexModelGPT56Sol,
 	CodexModelGPT56Terra,
@@ -39,7 +54,12 @@ var codexSupportedModelIDs = []string{
 }
 
 var codexPreferredModelOrder = []string{
+	CodexModelGPT62Sol,
+	CodexModelGPT62Astra,
+	CodexModelGPT61Terra,
+	CodexModelGPT61Sol,
 	CodexModelGPT6Astra,
+	CodexModelGPT6Sol,
 	CodexModelGPT6Luna,
 	CodexModelGPT56Sol,
 	CodexModelGPT56,
@@ -71,7 +91,8 @@ func PreferredCodexModelOrder() []string {
 
 func IsSupportedCodexModel(id string) bool {
 	switch id {
-	case CodexModelGPT6Astra, CodexModelGPT6Luna,
+	case CodexModelGPT62Sol, CodexModelGPT62Astra, CodexModelGPT61Terra,
+		CodexModelGPT61Sol, CodexModelGPT6Astra, CodexModelGPT6Sol, CodexModelGPT6Luna,
 		CodexModelGPT56, CodexModelGPT56Sol, CodexModelGPT56Terra, CodexModelGPT56Luna,
 		CodexModelGPT54:
 		return true

@@ -1,9 +1,8 @@
 package openai
 
 import (
-	"errors"
+	"encoding/json"
 	"net/http"
-	"strings"
 	"testing"
 )
 
@@ -13,14 +12,14 @@ func TestParseQuotaFromUsageClassifiesWeeklyPrimaryWindow(t *testing.T) {
 		PlanType: &plan,
 		RateLimit: &rateLimitInfo{
 			PrimaryWindow: &windowInfo{
-				UsedPercent:        intPtr(12),
+				UsedPercent:        floatPtr(12),
 				LimitWindowSeconds: int64Ptr(604800),
 				ResetAfterSeconds:  int64Ptr(603281),
 			},
 		},
 		CodeReviewRateLimit: &rateLimitInfo{
 			PrimaryWindow: &windowInfo{
-				UsedPercent:        intPtr(0),
+				UsedPercent:        floatPtr(0),
 				LimitWindowSeconds: int64Ptr(604800),
 				ResetAfterSeconds:  int64Ptr(604800),
 			},
@@ -52,6 +51,44 @@ func TestParseCodexHeadersClassifiesSingleWeeklyPrimaryWindow(t *testing.T) {
 	}
 	if info.Codex5hUsedPercent != nil {
 		t.Fatalf("expected 5h slot to remain empty for weekly-only headers, got %#v", info.Codex5hUsedPercent)
+	}
+}
+
+func TestParseQuotaFromUsageClassifiesWindowsByDurationWhenOrderIsReversed(t *testing.T) {
+	usage := &usageResponse{
+		RateLimit: &rateLimitInfo{
+			PrimaryWindow: &windowInfo{
+				UsedPercent:        floatPtr(18),
+				LimitWindowSeconds: int64Ptr(604800),
+				ResetAfterSeconds:  int64Ptr(500000),
+			},
+			SecondaryWindow: &windowInfo{
+				UsedPercent:        floatPtr(64),
+				LimitWindowSeconds: int64Ptr(18000),
+				ResetAfterSeconds:  int64Ptr(12000),
+			},
+		},
+	}
+
+	info := parseQuotaFromUsage(usage)
+	if info.Codex5hUsedPercent == nil || *info.Codex5hUsedPercent != 64 {
+		t.Fatalf("expected 300-minute window in 5h slot, got %#v", info.Codex5hUsedPercent)
+	}
+	if info.Codex7dUsedPercent == nil || *info.Codex7dUsedPercent != 18 {
+		t.Fatalf("expected 10080-minute window in 7d slot, got %#v", info.Codex7dUsedPercent)
+	}
+}
+
+func TestParseCodexHeadersIgnoresZeroDurationPlaceholder(t *testing.T) {
+	headers := http.Header{
+		"X-Codex-Primary-Used-Percent":        []string{"0"},
+		"X-Codex-Primary-Reset-After-Seconds": []string{"0"},
+		"X-Codex-Primary-Window-Minutes":      []string{"0"},
+	}
+
+	info := ParseCodexHeaders(headers)
+	if info.Codex5hUsedPercent != nil || info.Codex7dUsedPercent != nil {
+		t.Fatalf("expected zero-duration placeholder to be ignored, got %#v", info)
 	}
 }
 
@@ -93,50 +130,21 @@ func TestNormalizePlanTypeK12(t *testing.T) {
 	}
 }
 
-func TestCombineQuotaFetchResultsUsesCodexHeadersWhenUsageIsForbidden(t *testing.T) {
-	usageInfo := &QuotaInfo{IsForbidden: true}
-	headerInfo := &QuotaInfo{
-		Codex5hUsedPercent:   floatPtr(42),
-		Codex5hResetSeconds:  int64Ptr(1200),
-		Codex5hWindowMinutes: int64Ptr(300),
-	}
-
-	got, err := combineQuotaFetchResults(usageInfo, nil, headerInfo, nil)
-	if err != nil {
-		t.Fatalf("combineQuotaFetchResults returned error: %v", err)
-	}
-	if got == nil || got.IsForbidden {
-		t.Fatalf("expected Codex header quota to override forbidden usage response, got %#v", got)
-	}
-	if got.Codex5hUsedPercent == nil || *got.Codex5hUsedPercent != 42 {
-		t.Fatalf("expected 5h quota from headers, got %#v", got.Codex5hUsedPercent)
-	}
-}
-
-func TestCombineQuotaFetchResultsKeepsForbiddenWhenHeadersUnavailable(t *testing.T) {
-	usageInfo := &QuotaInfo{
-		IsForbidden:     true,
-		HTTPStatus:      http.StatusForbidden,
-		ForbiddenReason: `HTTP 403: {"code":"deactivated_workspace"}`,
-	}
-
-	got, err := combineQuotaFetchResults(usageInfo, nil, nil, errors.New("headers unavailable"))
-	if err != nil {
-		t.Fatalf("combineQuotaFetchResults returned error: %v", err)
-	}
-	if got == nil || !got.IsForbidden {
-		t.Fatalf("expected forbidden usage result when headers are unavailable, got %#v", got)
-	}
-	if got.HTTPStatus != http.StatusForbidden {
-		t.Fatalf("expected HTTP status to be preserved, got %d", got.HTTPStatus)
-	}
-	if !strings.Contains(got.ForbiddenReason, "deactivated_workspace") {
-		t.Fatalf("expected forbidden reason to be preserved, got %q", got.ForbiddenReason)
-	}
-}
-
-func intPtr(v int) *int { return &v }
-
 func int64Ptr(v int64) *int64 { return &v }
 
 func floatPtr(v float64) *float64 { return &v }
+
+func TestParseQuotaFromUsageDecimalPercentAndSeparateReview(t *testing.T) {
+	var usage usageResponse
+	err := json.Unmarshal([]byte(`{"rate_limit":{"primary_window":{"used_percent":12.5,"limit_window_seconds":604800}},"code_review_rate_limit":{"primary_window":{"used_percent":80,"limit_window_seconds":18000}}}`), &usage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := parseQuotaFromUsage(&usage)
+	if info.Codex7dUsedPercent == nil || *info.Codex7dUsedPercent != 12.5 {
+		t.Fatalf("expected fractional weekly percent, got %#v", info.Codex7dUsedPercent)
+	}
+	if info.Codex5hUsedPercent != nil {
+		t.Fatalf("code review allowance must not be reported as general quota: %#v", info.Codex5hUsedPercent)
+	}
+}

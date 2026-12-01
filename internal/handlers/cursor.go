@@ -274,6 +274,13 @@ func (h *CursorHandler) RefreshAllAccounts(c *gin.Context) {
 		return
 	}
 
+	settings := readQuotaFetchSettings()
+	concurrency := settings.Concurrency
+	if concurrency <= 0 {
+		concurrency = defaultQuotaFetchConcurrency
+	}
+	sem := make(chan struct{}, concurrency)
+
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	updated := 0
@@ -283,6 +290,9 @@ func (h *CursorHandler) RefreshAllAccounts(c *gin.Context) {
 		wg.Add(1)
 		go func(acc *models.CursorAccount) {
 			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
 			if err := cursor.FetchAccountQuota(acc); err != nil {
 				mu.Lock()
 				failed++

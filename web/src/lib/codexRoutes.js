@@ -1,5 +1,6 @@
 import openAIIcon from '@/assets/brand/openai.svg'
 import cursorIcon from '@/assets/brand/cursor.svg'
+import kiroIcon from '@/assets/brand/kiro.svg'
 
 export const codexRoutes = [
   {
@@ -38,6 +39,19 @@ export const codexRoutes = [
     category: 'workspace',
     managementMode: 'generic',
     heroClass: 'from-purple-500/20 via-indigo-400/10 to-gray-950',
+    supports: { instances: false, wakeup: true, quota: true },
+  },
+  {
+    id: 'kiro',
+    label: 'Kiro',
+    icon: '👻',
+    iconSrc: kiroIcon,
+    iconBg: '#2e1065',
+    route: '/kiro',
+    description: '管理 Kiro IDE 账号凭据、Credit 配额监控与本地 SSO 缓存一键切号。',
+    category: 'workspace',
+    managementMode: 'generic',
+    heroClass: 'from-violet-500/20 via-fuchsia-400/10 to-gray-950',
     supports: { instances: false, wakeup: true, quota: true },
   },
 ]

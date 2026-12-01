@@ -59,6 +59,7 @@ export const authAPI = {
 export const openaiAPI = {
   list: (params = {}) => api.get('/openai/accounts', { params }),
   exportJSON: () => api.get('/openai/export'),
+  detectLocalCodex: () => longApi.post('/openai/detect-local-codex'),
   refreshAll: () => longApi.post('/openai/accounts/refresh-all'),
   generateOAuthUrl: (data) => api.post('/openai/oauth/generate-url', data),
   getOAuthSession: (id) => api.get(`/openai/oauth/sessions/${id}`),
@@ -128,6 +129,7 @@ export const antigravityAPI = {
   refresh: (id) => longApi.post(`/antigravity/accounts/${id}/refresh`),
   refreshAll: () => longApi.post('/antigravity/accounts/refresh-all'),
   wakeup: (id, data = {}) => longApi.post(`/antigravity/accounts/${id}/wakeup`, data),
+  detectLocalAgy: () => longApi.post('/antigravity/detect-local-agy'),
   // OAuth
   startOAuth: () => api.post('/antigravity/oauth/start'),
   completeOAuth: (data) => longApi.post('/antigravity/oauth/complete', data),
@@ -153,6 +155,23 @@ export const cursorAPI = {
   detectLocal: () => longApi.post('/cursor/detect-local'),
   importAccounts: (data) => api.post('/cursor/accounts/import', data),
   exportJSON: () => api.get('/cursor/accounts/export'),
+}
+
+// Kiro API
+export const kiroAPI = {
+  list: () => api.get('/kiro/accounts'),
+  get: (id) => api.get(`/kiro/accounts/${id}`),
+  add: (data) => api.post('/kiro/accounts', data),
+  update: (id, data) => api.put(`/kiro/accounts/${id}`, data),
+  delete: (id) => api.delete(`/kiro/accounts/${id}`),
+  deleteMany: (ids) => api.delete('/kiro/accounts', { data: { ids } }),
+  activate: (id) => api.post(`/kiro/accounts/${id}/activate`),
+  refresh: (id) => longApi.post(`/kiro/accounts/${id}/refresh`),
+  refreshAll: () => longApi.post('/kiro/accounts/refresh-all'),
+  wakeup: (id) => longApi.post(`/kiro/accounts/${id}/wakeup`),
+  detectLocal: () => longApi.post('/kiro/detect-local'),
+  importAccounts: (data) => api.post('/kiro/accounts/import', data),
+  exportJSON: () => api.get('/kiro/accounts/export'),
 }
 
 export { longApi }

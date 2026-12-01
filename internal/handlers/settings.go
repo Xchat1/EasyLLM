@@ -84,6 +84,8 @@ func (h *SettingsHandler) SystemInfo(c *gin.Context) {
 
 	// Account counts per platform
 	counts := getAccountCounts()
+	proxyCfg := cfg.GetProxy()
+	ipBlacklistCfg := cfg.GetIPBlacklist()
 
 	c.JSON(http.StatusOK, gin.H{
 		"version":              models.AppVersion,
@@ -106,8 +108,8 @@ func (h *SettingsHandler) SystemInfo(c *gin.Context) {
 		"db_sqlite_path":       cfg.Database.SQLitePath,
 		"server_port":          cfg.Server.Port,
 		"server_host":          cfg.Server.Host,
-		"proxy_enabled":        cfg.Proxy.Enabled,
-		"ip_blacklist_enabled": cfg.IPBlacklist.Enabled,
+		"proxy_enabled":        proxyCfg.Enabled,
+		"ip_blacklist_enabled": ipBlacklistCfg.Enabled,
 		"debug":                cfg.App.Debug,
 		"accounts":             counts,
 	})
@@ -156,20 +158,22 @@ func (h *SettingsHandler) GetAPIServerStatus(c *gin.Context) {
 
 func (h *SettingsHandler) GetSettings(c *gin.Context) {
 	cfg := config.Get()
+	proxyCfg := cfg.GetProxy()
+	ipBlacklistCfg := cfg.GetIPBlacklist()
 	c.JSON(http.StatusOK, gin.H{
 		"proxy": gin.H{
-			"enabled":  cfg.Proxy.Enabled,
-			"host":     cfg.Proxy.Host,
-			"port":     cfg.Proxy.Port,
-			"username": cfg.Proxy.Username,
+			"enabled":  proxyCfg.Enabled,
+			"host":     proxyCfg.Host,
+			"port":     proxyCfg.Port,
+			"username": proxyCfg.Username,
 		},
 		"database": gin.H{
 			"type":        "sqlite",
 			"sqlite_path": cfg.Database.SQLitePath,
 		},
 		"ip_blacklist": gin.H{
-			"enabled": cfg.IPBlacklist.Enabled,
-			"ips":     cfg.IPBlacklist.IPs,
+			"enabled": ipBlacklistCfg.Enabled,
+			"ips":     ipBlacklistCfg.IPs,
 		},
 	})
 }
@@ -205,9 +209,11 @@ func (h *SettingsHandler) UpdateSettings(c *gin.Context) {
 
 func (h *SettingsHandler) GetSwitches(c *gin.Context) {
 	cfg := config.Get()
+	proxyCfg := cfg.GetProxy()
+	ipBlacklistCfg := cfg.GetIPBlacklist()
 	c.JSON(http.StatusOK, gin.H{
-		"ip_blacklist_enabled": cfg.IPBlacklist.Enabled,
-		"proxy_enabled":        cfg.Proxy.Enabled,
+		"ip_blacklist_enabled": ipBlacklistCfg.Enabled,
+		"proxy_enabled":        proxyCfg.Enabled,
 	})
 }
 
@@ -223,11 +229,15 @@ func (h *SettingsHandler) UpdateSwitches(c *gin.Context) {
 
 	cfg := config.Get()
 	if req.IPBlacklistEnabled != nil {
-		cfg.IPBlacklist.Enabled = *req.IPBlacklistEnabled
+		ipBlacklistCfg := cfg.GetIPBlacklist()
+		ipBlacklistCfg.Enabled = *req.IPBlacklistEnabled
+		cfg.SetIPBlacklist(ipBlacklistCfg)
 		storage.SaveSetting("ip_blacklist_enabled", strconv.FormatBool(*req.IPBlacklistEnabled))
 	}
 	if req.ProxyEnabled != nil {
-		cfg.Proxy.Enabled = *req.ProxyEnabled
+		proxyCfg := cfg.GetProxy()
+		proxyCfg.Enabled = *req.ProxyEnabled
+		cfg.SetProxy(proxyCfg)
 		storage.SaveSetting("proxy_enabled", strconv.FormatBool(*req.ProxyEnabled))
 	}
 
@@ -236,9 +246,10 @@ func (h *SettingsHandler) UpdateSwitches(c *gin.Context) {
 
 func (h *SettingsHandler) GetIPBlacklist(c *gin.Context) {
 	cfg := config.Get()
+	ipBlacklistCfg := cfg.GetIPBlacklist()
 	c.JSON(http.StatusOK, gin.H{
-		"enabled": cfg.IPBlacklist.Enabled,
-		"ips":     cfg.IPBlacklist.IPs,
+		"enabled": ipBlacklistCfg.Enabled,
+		"ips":     ipBlacklistCfg.IPs,
 	})
 }
 
@@ -253,8 +264,9 @@ func (h *SettingsHandler) UpdateIPBlacklist(c *gin.Context) {
 	}
 
 	cfg := config.Get()
+	ipBlacklistCfg := cfg.GetIPBlacklist()
 	if req.Enabled != nil {
-		cfg.IPBlacklist.Enabled = *req.Enabled
+		ipBlacklistCfg.Enabled = *req.Enabled
 		storage.SaveSetting("ip_blacklist_enabled", strconv.FormatBool(*req.Enabled))
 	}
 	if req.IPs != nil {
@@ -265,20 +277,22 @@ func (h *SettingsHandler) UpdateIPBlacklist(c *gin.Context) {
 				cleaned = append(cleaned, ip)
 			}
 		}
-		cfg.IPBlacklist.IPs = cleaned
+		ipBlacklistCfg.IPs = cleaned
 		storage.SaveSetting("ip_blacklist", strings.Join(cleaned, ","))
 	}
+	cfg.SetIPBlacklist(ipBlacklistCfg)
 
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
 func (h *SettingsHandler) GetProxy(c *gin.Context) {
 	cfg := config.Get()
+	proxyCfg := cfg.GetProxy()
 	c.JSON(http.StatusOK, gin.H{
-		"enabled":  cfg.Proxy.Enabled,
-		"host":     cfg.Proxy.Host,
-		"port":     cfg.Proxy.Port,
-		"username": cfg.Proxy.Username,
+		"enabled":  proxyCfg.Enabled,
+		"host":     proxyCfg.Host,
+		"port":     proxyCfg.Port,
+		"username": proxyCfg.Username,
 	})
 }
 
@@ -296,13 +310,15 @@ func (h *SettingsHandler) UpdateProxy(c *gin.Context) {
 	}
 
 	cfg := config.Get()
-	cfg.Proxy.Enabled = req.Enabled
-	cfg.Proxy.Host = req.Host
-	cfg.Proxy.Port = req.Port
-	cfg.Proxy.Username = req.Username
+	proxyCfg := cfg.GetProxy()
+	proxyCfg.Enabled = req.Enabled
+	proxyCfg.Host = req.Host
+	proxyCfg.Port = req.Port
+	proxyCfg.Username = req.Username
 	if req.Password != "" {
-		cfg.Proxy.Password = req.Password
+		proxyCfg.Password = req.Password
 	}
+	cfg.SetProxy(proxyCfg)
 
 	// Persist
 	storage.SaveSetting("proxy_enabled", strconv.FormatBool(req.Enabled))

@@ -222,6 +222,10 @@
 
         <div class="max-w-xl space-y-4 pt-2">
           <h3 class="text-sm font-semibold text-white">开启访问密码</h3>
+          <div v-if="passwordSet">
+            <label class="label">原密码 <span class="text-xs text-gray-500 font-normal">（若需修改历史密码或重新启用请填写）</span></label>
+            <input v-model="pwForm.oldPassword" type="password" class="input" placeholder="输入此前设置的访问密码" />
+          </div>
           <div>
             <label class="label">设置新密码 *</label>
             <input v-model="pwForm.newPassword" type="password" class="input" placeholder="输入访问密码" />
@@ -476,7 +480,10 @@ async function enablePasswordAuth() {
 
   pwSaving.value = true
   try {
-    const res = await authAPI.enable({ password: pwForm.value.newPassword })
+    const res = await authAPI.enable({
+      password: pwForm.value.newPassword,
+      old_password: pwForm.value.oldPassword || undefined,
+    })
     if (res?.token) {
       localStorage.setItem('easyllm_token', res.token)
     }
@@ -496,13 +503,16 @@ async function enableWithExistingPassword() {
   pwSaving.value = true
   pwError.value = ''
   try {
-    const res = await authAPI.enable({})
+    const res = await authAPI.enable({
+      old_password: pwForm.value.oldPassword || undefined,
+    })
     if (res?.token) {
       localStorage.setItem('easyllm_token', res.token)
     }
     authEnabled.value = true
     passwordSet.value = true
     setAuthStatusCache({ auth_enabled: true, password_set: true })
+    pwForm.value = { oldPassword: '', newPassword: '', confirmPassword: '' }
     notify?.('访问密码保护已开启', 'success')
   } catch (err) {
     pwError.value = err.message || '开启密码保护失败'

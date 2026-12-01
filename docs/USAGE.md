@@ -43,6 +43,8 @@ DEFAULT_PASSWORD=replace-before-first-start
 
 ## 3. Codex CLI 接入
 
+已登录 Codex CLI 时，可在「OpenAI / Codex」页面点击「读取本机 Codex」，只读导入当前 ChatGPT OAuth 授权。程序会遵循 `cli_auth_credentials_store` 配置读取 `CODEX_HOME/auth.json` 或 macOS 钥匙串；未设置 `CODEX_HOME` 时默认使用 `~/.codex`。导入不会修改或退出 Codex 当前登录。API Key 模式请使用页面中的「API 账号」入口添加。
+
 ### 方式一：Codex 本地 API 服务（推荐）
 
 导入 OAuth 账号并刷新配额后，在「OpenAI / Codex → 服务配置」里点击「启动并注入 Codex」。EasyLLM 会启用本地代理池、生成本机 API Key，并写入 Codex 配置。
@@ -51,7 +53,7 @@ DEFAULT_PASSWORD=replace-before-first-start
 
 ```toml
 model_provider = "easyllm"
-model = "gpt-5.6-sol"
+model = "gpt-6.2-astra"
 
 [model_providers.easyllm]
 name = "EasyLLM API Service"
@@ -97,7 +99,7 @@ Relay 模式让 Codex CLI 通过 EasyLLM 对接任意 OpenAI 兼容的上游提�
 进入侧边栏 **Codex → Relay**：
 
 1. 在「上游渠道」区域点击「添加渠道」，填写上游 URL 和 API Key
-2. 根据需要配置模型映射（如 `{"gpt-6-astra":"deepseek-reasoner","gpt-6-luna":"deepseek-chat","gpt-5.6-sol":"deepseek-reasoner","gpt-5.6-terra":"deepseek-chat"}`）
+2. 根据需要配置模型映射（如 `{"gpt-6.2-astra":"deepseek-reasoner","gpt-6.2-sol":"deepseek-reasoner","gpt-6-astra":"deepseek-reasoner","gpt-6.1-sol":"deepseek-reasoner","gpt-6.1-terra":"deepseek-chat","gpt-6-luna":"deepseek-chat"}`）
 3. 点击「启动并注入 Codex」，EasyLLM 自动写入 `~/.codex/config.toml`
 
 多个启用渠道会按 round-robin 轮询；渠道 URL、API Key、认证头和认证前缀会在保存时自动去除多余空白，空 URL 的渠道不会参与转发。
@@ -135,13 +137,13 @@ GET  /pool/status               代理池状态（兼容旧版）
 # Relay 模式：非流式
 curl -X POST http://localhost:8022/v1/responses \
   -H "Content-Type: application/json" \
-  -d '{"model":"gpt-5.6-sol","input":"你好","stream":false}'
+  -d '{"model":"gpt-6.2-astra","input":"你好","stream":false}'
 
 # 代理池模式：流式
 curl http://localhost:8022/v1/responses \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer YOUR_PROXY_API_KEY" \
-  -d '{"model":"gpt-5.6-sol","input":"hello","stream":true}'
+  -d '{"model":"gpt-6.2-astra","input":"hello","stream":true}'
 ```
 
 ## 5. 管理 API
@@ -165,6 +167,15 @@ DELETE /api/v1/relay/logs
 POST /api/v1/relay/sessions/clear
 GET  /api/v1/relay/sessions/stats
 POST /api/v1/relay/inject-codex
+GET  /api/v1/kiro/accounts
+POST /api/v1/kiro/accounts
+POST /api/v1/kiro/detect-local
+POST /api/v1/kiro/accounts/:id/activate
+POST /api/v1/kiro/accounts/:id/refresh
+POST /api/v1/kiro/accounts/refresh-all
+POST /api/v1/kiro/accounts/:id/wakeup
+POST /api/v1/kiro/accounts/import
+GET  /api/v1/kiro/accounts/export
 GET  /api/v1/health
 GET  /api/v1/system/info
 GET  /api/health
@@ -196,4 +207,18 @@ GET  /pool/status
 
 ## Antigravity OAuth 本地配置
 
-Antigravity OAuth 登录与 Token 刷新需要在本地 `.env` 中设置 `ANTIGRAVITY_OAUTH_CLIENT_SECRET`；可用 `ANTIGRAVITY_OAUTH_CLIENT_ID` 覆盖客户端 ID。密钥仅保存在本机，不应放入源码、文档或提交历史。`.env` 已被 Git 忽略。
+在 Antigravity 页面点击「读取本机 agy」，可只读导入 agy CLI 当前使用的 OAuth 授权。macOS 优先读取系统钥匙串中的 `gemini/antigravity`，未找到时读取旧版凭据文件 `~/.gemini/jetski-standalone-oauth-token`；设置 `JETSKI_APP_DATA_DIR` 时会从对应目录读取文件。导入不会修改或退出 agy 当前登录。
+
+将账号添加到 EasyLLM 后，点击账号卡片的「设为当前」才会同步本机授权。macOS 会同时更新系统钥匙串和旧版凭据文件，以兼容当前 agy 与旧版本；同步后重新启动终端中的 `agy`。如果出现「钥匙串同步失败」，该账号尚未完成 CLI 登录同步，应先处理提示中的原因，再点击当前账号的「重新同步」。
+
+Antigravity OAuth 登录与 Token 刷新需要设置 `ANTIGRAVITY_OAUTH_CLIENT_SECRET`；可用 `ANTIGRAVITY_OAUTH_CLIENT_ID` 覆盖客户端 ID。脚本启动可在项目目录的 `.env` 中配置；macOS App 请在 `~/Library/Application Support/EasyLLM/.env` 中配置，保存后重启 EasyLLM。App 从自身资源目录启动，不会读取项目目录的 `.env`。
+
+后端按「进程环境变量 → 当前工作目录 `.env` → 系统用户配置目录下的 `EasyLLM/.env`」顺序加载，先配置的值优先。密钥仅保存在本机，不应放入源码、文档、App Bundle 或提交历史；本地 `.env` 建议设置为仅当前用户可读写（`0600`）。项目 `.env` 已被 Git 忽略。
+
+## Kiro 渠道本地配置
+
+在「Kiro」渠道页面点击「检测本地」，EasyLLM 会只读扫描 `~/.aws/sso/cache/kiro-auth-token.json`（若为 AWS Builder ID / IAM Identity Center 登录，还会关联读取同目录下的 `<clientIdHash>.json` OIDC 客户端缓存），自动导入凭据并查询 CodeWhisperer `getUsageLimits` 获取订阅等级、Credit 剩余额度、试用额度与重置时间。
+
+- **自动续期**：Social 登录（Google / GitHub）通过 `prod.<region>.auth.desktop.kiro.dev/refreshToken` 自动续期；AWS Builder ID / IdC 通过 `oidc.<region>.amazonaws.com/token` 自动续期，并遵循全局出站代理设置。
+- **一键切号**：点击账号卡片的「切换使用」，EasyLLM 会以 `0600` 权限原子写入 `~/.aws/sso/cache/kiro-auth-token.json`（及 IdC 对应的 `<clientIdHash>.json`），切号后可在 Kiro IDE 中立即使用目标账号。
+- **批量与单文件导入**：导入弹窗同时支持 EasyLLM 导出的 JSON 数组或直接粘贴单个 `kiro-auth-token.json` 内容。

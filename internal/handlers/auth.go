@@ -105,22 +105,26 @@ func (h *AuthHandler) EnableAuth(c *gin.Context) {
 		}
 	}
 
-	// If a password is already configured, any new password requires verifying the current password
-	// (or having a valid JWT) to prevent unauthenticated account takeover.
-	if hasPassword && strings.TrimSpace(req.Password) != "" {
+	// If a password is already configured, enabling auth or setting a new password requires
+	// verifying the current password (or having a valid JWT) to prevent unauthenticated account takeover.
+	if hasPassword {
 		isJWTValid := false
-		if authHeader := c.GetHeader("Authorization"); strings.HasPrefix(authHeader, "Bearer ") {
-			token := strings.TrimPrefix(authHeader, "Bearer ")
+		if authHeader := c.GetHeader("Authorization"); len(authHeader) > 7 && strings.EqualFold(authHeader[:7], "Bearer ") {
+			token := strings.TrimSpace(authHeader[7:])
 			cfg := config.Get()
 			secret := ""
 			if cfg != nil {
-				secret = cfg.App.SecretKey
+				secret = cfg.GetSecretKey()
 			}
 			if token != "" && verifyJWT(token, secret) == nil {
 				isJWTValid = true
 			}
 		}
-		if !isJWTValid && bcrypt.CompareHashAndPassword([]byte(stored), []byte(req.OldPassword)) != nil {
+		candidatePassword := req.OldPassword
+		if candidatePassword == "" && !IsAuthEnabled() {
+			candidatePassword = req.Password
+		}
+		if !isJWTValid && bcrypt.CompareHashAndPassword([]byte(stored), []byte(candidatePassword)) != nil {
 			c.JSON(http.StatusUnauthorized, models.APIError{Error: "Current password required", Code: "UNAUTHORIZED"})
 			return
 		}
@@ -146,7 +150,7 @@ func (h *AuthHandler) EnableAuth(c *gin.Context) {
 		return
 	}
 
-	token, err := generateJWT(config.Get().App.SecretKey)
+	token, err := generateJWT(config.Get().GetSecretKey())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, models.APIError{Error: "生成令牌失败", Code: "INTERNAL_ERROR"})
 		return
@@ -222,7 +226,7 @@ func (h *AuthHandler) Setup(c *gin.Context) {
 
 	_ = storage.SaveSetting("auth_enabled", "true")
 
-	token, err := generateJWT(config.Get().App.SecretKey)
+	token, err := generateJWT(config.Get().GetSecretKey())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, models.APIError{Error: "Failed to generate token", Code: "INTERNAL_ERROR"})
 		return
@@ -233,7 +237,7 @@ func (h *AuthHandler) Setup(c *gin.Context) {
 
 func (h *AuthHandler) Login(c *gin.Context) {
 	if !IsAuthEnabled() {
-		token, _ := generateJWT(config.Get().App.SecretKey)
+		token, _ := generateJWT(config.Get().GetSecretKey())
 		c.JSON(http.StatusOK, gin.H{"success": true, "token": token, "auth_enabled": false})
 		return
 	}
@@ -257,7 +261,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	token, err := generateJWT(config.Get().App.SecretKey)
+	token, err := generateJWT(config.Get().GetSecretKey())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, models.APIError{Error: "Failed to generate token", Code: "INTERNAL_ERROR"})
 		return
@@ -312,15 +316,23 @@ func AuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
+		token := ""
 		auth := strings.TrimSpace(c.GetHeader("Authorization"))
 		const bearerPrefix = "Bearer "
-		if len(auth) <= len(bearerPrefix) || !strings.EqualFold(auth[:len(bearerPrefix)], bearerPrefix) {
+		if len(auth) > len(bearerPrefix) && strings.EqualFold(auth[:len(bearerPrefix)], bearerPrefix) {
+			token = strings.TrimSpace(auth[len(bearerPrefix):])
+		} else if auth != "" {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, models.APIError{Error: "Authentication required", Code: "UNAUTHORIZED"})
 			return
 		}
-
-		token := strings.TrimSpace(auth[len(bearerPrefix):])
-		if token == "" || verifyJWT(token, config.Get().App.SecretKey) != nil {
+		if token == "" {
+			token = strings.TrimSpace(c.Query("token"))
+		}
+		if token == "" {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, models.APIError{Error: "Authentication required", Code: "UNAUTHORIZED"})
+			return
+		}
+		if verifyJWT(token, config.Get().GetSecretKey()) != nil {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, models.APIError{Error: "Invalid or expired token", Code: "UNAUTHORIZED"})
 			return
 		}

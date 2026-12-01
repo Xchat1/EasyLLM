@@ -1,9 +1,12 @@
 package proxy
 
 import (
+	"easyllm/internal/httputil"
 	"encoding/json"
+	"io"
 	"log"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -58,16 +61,17 @@ func (p *CodexProxy) ProxyWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	upstreamURL := buildUpstreamWSURL(r.URL.Path, r.URL.RawQuery)
 
+	accessToken, chatgptAccountID := p.entryAuth(entry)
 	reqHeader := http.Header{}
 	if passthrough {
 		if auth := r.Header.Get("Authorization"); auth != "" {
 			reqHeader.Set("Authorization", auth)
 		}
 	} else {
-		reqHeader.Set("Authorization", "Bearer "+entry.accessToken)
+		reqHeader.Set("Authorization", "Bearer "+accessToken)
 	}
-	if entry.chatgptAccountID != "" {
-		reqHeader.Set("chatgpt-account-id", entry.chatgptAccountID)
+	if chatgptAccountID != "" {
+		reqHeader.Set("chatgpt-account-id", chatgptAccountID)
 	}
 	if ua := r.Header.Get("User-Agent"); ua != "" {
 		reqHeader.Set("User-Agent", ua)
@@ -90,8 +94,15 @@ func (p *CodexProxy) ProxyWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	dialer := websocket.Dialer{
 		HandshakeTimeout: 30 * time.Second,
+		Proxy:            httputil.DynamicProxyFromConfig,
 	}
-	upConn, upResp, err := dialer.Dial(upstreamURL, reqHeader)
+	upConn, upResp, err := dialer.DialContext(r.Context(), upstreamURL, reqHeader)
+	if upResp != nil && upResp.Body != nil {
+		defer func() {
+			_, _ = io.Copy(io.Discard, upResp.Body)
+			_ = upResp.Body.Close()
+		}()
+	}
 	if err != nil {
 		status := http.StatusBadGateway
 		if upResp != nil {
@@ -119,12 +130,15 @@ func (p *CodexProxy) ProxyWebSocket(w http.ResponseWriter, r *http.Request) {
 		p.codexDB.IncrementRequestCount(entry.id) //nolint:errcheck
 	}
 
-	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(2)
 
 	// upstream → client (server messages: responses, events). Messages are
 	// streamed directly; EasyLLM only retains metadata for the recent-call view.
 	go func() {
-		defer close(done)
+		defer wg.Done()
+		defer clientConn.Close()
+		defer upConn.Close()
 		for {
 			msgType, msg, err := upConn.ReadMessage()
 			if err != nil {
@@ -138,10 +152,13 @@ func (p *CodexProxy) ProxyWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// client → upstream (user sends prompts/config)
 	go func() {
+		defer wg.Done()
+		defer upConn.Close()
+		defer clientConn.Close()
 		for {
 			msgType, msg, err := clientConn.ReadMessage()
 			if err != nil {
-				upConn.WriteMessage(websocket.CloseMessage,
+				_ = upConn.WriteMessage(websocket.CloseMessage,
 					websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
 				break
 			}
@@ -151,7 +168,7 @@ func (p *CodexProxy) ProxyWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	<-done
+	wg.Wait()
 	p.recordCall(entry, r, nil, http.StatusSwitchingProtocols, passthrough, start, "")
 }
 

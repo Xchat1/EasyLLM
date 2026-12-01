@@ -4,14 +4,10 @@
     <section class="dashboard-hero">
       <div class="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div class="max-w-3xl space-y-3">
-          <div class="dashboard-hero__badge">
-            <span>✨</span>
-            <span>多渠道聚合总览与额度看板</span>
-          </div>
           <div>
-            <h1 class="dashboard-hero__title">总览与额度看板</h1>
+            <h1 class="dashboard-hero__title">总览</h1>
             <p class="dashboard-hero__desc">
-              集中监控 Codex (OpenAI)、Google Antigravity 与 Cursor 三大渠道的所有账号配额水位、健康度、账单重置周期与实时调用。
+              查看各渠道账号的剩余额度、运行状态和最近调用。Codex 优先显示周额度。
             </p>
           </div>
         </div>
@@ -42,13 +38,14 @@
             <button class="btn btn-secondary btn-sm" @click="router.push('/codex')">🤖 Codex</button>
             <button class="btn btn-secondary btn-sm" @click="router.push('/antigravity')">🚀 Antigravity</button>
             <button class="btn btn-secondary btn-sm" @click="router.push('/cursor')">⚡ Cursor</button>
+            <button class="btn btn-secondary btn-sm" @click="router.push('/kiro')">👻 Kiro</button>
           </div>
         </div>
       </div>
     </section>
 
     <!-- 2. Multi-channel KPI Cards -->
-    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="dashboard-stats-grid grid gap-4">
       <!-- Card 1: Codex -->
       <div
         class="card dashboard-stat-card p-4 select-none cursor-pointer hover:border-blue-500/40 transition-colors"
@@ -60,15 +57,20 @@
             <span>Codex / OpenAI</span>
           </div>
           <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20">
-            {{ pool.codex_api_service ? '代理服务运行' : '未启用' }}
+            {{ pool.codex_api_service ? '代理服务运行' : '代理未启用' }}
           </span>
         </div>
         <div class="dashboard-stat-card__value text-blue-100">
-          {{ codexAccounts.length }} <span class="text-sm font-normal text-gray-400">个账号</span>
+          <template v-if="oauthAccounts.length">
+            {{ codexWeeklyStats.average != null ? `${codexWeeklyStats.average}%` : '—' }}
+            <span class="text-sm font-normal text-gray-400">周额度剩余均值</span>
+          </template>
+          <template v-else>{{ codexAccounts.length }} <span class="text-sm font-normal text-gray-400">个账号</span></template>
         </div>
         <div class="dashboard-stat-card__sub text-xs text-gray-400 flex items-center justify-between">
-          <span>OAuth: {{ oauthAccounts.length }} (活跃 {{ activeOAuthCount }})</span>
-          <span>API: {{ apiAccounts.length }}</span>
+          <span>OAuth {{ oauthAccounts.length }} · API {{ apiAccounts.length }}</span>
+          <span v-if="oauthAccounts.length">已查询 {{ codexWeeklyStats.count }} / {{ oauthAccounts.length }}</span>
+          <span v-else>额度由上游提供</span>
         </div>
       </div>
 
@@ -123,12 +125,46 @@
           {{ cursorAccounts.length }} <span class="text-sm font-normal text-gray-400">个账号</span>
         </div>
         <div class="dashboard-stat-card__sub text-xs text-gray-400 flex items-center justify-between">
-          <span>Fast 剩余: <b class="text-purple-300 font-mono">{{ totalCursorFastRemaining }} 次</b></span>
-          <span>超额按量: <b class="text-indigo-300 font-mono">${{ totalCursorOnDemandSpend }}</b></span>
+          <template v-if="cursorAccounts.length">
+            <span>Fast 剩余: <b class="text-purple-300 font-mono">{{ totalCursorFastRemaining }} 次</b></span>
+            <span>超额按量: <b class="text-indigo-300 font-mono">${{ totalCursorOnDemandSpend }}</b></span>
+          </template>
+          <span v-else>添加账号后查看用量</span>
         </div>
       </div>
 
-      <!-- Card 4: Relay & Calls -->
+      <!-- Card 4: Kiro -->
+      <div
+        class="card dashboard-stat-card p-4 select-none cursor-pointer hover:border-violet-500/40 transition-colors"
+        @click="selectedChannel = 'kiro'"
+      >
+        <div class="flex items-center justify-between">
+          <div class="dashboard-stat-card__label flex items-center gap-1.5 text-violet-400">
+            <span>👻</span>
+            <span>Kiro</span>
+          </div>
+          <span
+            v-if="activeKiroAccount"
+            class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-300 border border-violet-500/20 truncate max-w-[130px]"
+            :title="privacyMode ? '已隐藏' : activeKiroAccount.email"
+          >
+            {{ privacyMode ? '🔒 已激活 (脱敏)' : (activeKiroAccount.display_name || activeKiroAccount.email) }}
+          </span>
+          <span v-else class="text-[11px] text-gray-500">无激活账号</span>
+        </div>
+        <div class="dashboard-stat-card__value text-violet-100">
+          {{ kiroAccounts.length }} <span class="text-sm font-normal text-gray-400">个账号</span>
+        </div>
+        <div class="dashboard-stat-card__sub text-xs text-gray-400 flex items-center justify-between">
+          <template v-if="kiroAccounts.length">
+            <span>Credit 剩余: <b class="text-violet-300 font-mono">{{ totalKiroCreditsRemaining }}</b></span>
+            <span>平均剩余: <b class="text-fuchsia-300 font-mono">{{ avgKiroCreditPct }}%</b></span>
+          </template>
+          <span v-else>添加账号后查看用量</span>
+        </div>
+      </div>
+
+      <!-- Card 5: Relay & Calls -->
       <div
         class="card dashboard-stat-card p-4 select-none cursor-pointer hover:border-emerald-500/40 transition-colors"
         @click="router.push('/relay')"
@@ -152,8 +188,8 @@
       </div>
     </div>
 
-    <!-- 3. 【核心】所有账号额度看板 (Unified All Accounts Quota Board) -->
-    <section class="card p-5 space-y-4 shadow-lg border-gray-800/90">
+    <!-- 3. 【核心】账号与额度 (Unified All Accounts Quota Board) -->
+    <section class="card dashboard-account-board p-5 space-y-4">
       <!-- Board Header -->
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-gray-800/80 pb-4">
         <div>
@@ -161,36 +197,19 @@
             <span class="text-2xl">📊</span>
             <div>
               <h2 class="text-lg font-bold text-white flex items-center gap-2">
-                <span>所有账号额度看板</span>
+                <span>账号与额度</span>
                 <span class="px-2 py-0.5 text-xs font-semibold rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">
                   共 {{ unifiedAccounts.length }} 个账号
                 </span>
               </h2>
               <p class="text-xs text-gray-400 mt-0.5">
-                汇总三大渠道的全部账号，直观对比配额剩余、滑动窗口重置时间、账单周期与运行状态。
+                按实际返回的窗口展示额度；API 账号的额度与账单由上游服务提供。
               </p>
             </div>
           </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5">
-          <!-- 一键隐私模式 -->
-          <button
-            @click="togglePrivacyMode"
-            class="btn btn-sm flex items-center gap-1.5 transition-colors shrink-0"
-            :class="privacyMode ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40 shadow-sm' : 'btn-secondary'"
-            :title="privacyMode ? '隐私模式已开启：点击显示完整账号与敏感信息' : '一键开启隐私模式：全局脱敏隐藏账号ID、邮箱与名称'"
-          >
-            <svg v-if="privacyMode" class="w-3.5 h-3.5 text-indigo-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/>
-            </svg>
-            <svg v-else class="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
-            </svg>
-            <span>{{ privacyMode ? '隐私已开启' : '一键隐私模式' }}</span>
-          </button>
-
           <!-- 视图模式切换 -->
           <div class="flex items-center rounded-xl border border-blue-500/30 bg-blue-500/10 p-0.5 shrink-0">
             <button
@@ -222,7 +241,7 @@
             @click="refreshAllQuotas"
             :disabled="refreshingAll"
             class="btn btn-sm btn-primary flex items-center gap-1.5 shrink-0"
-            title="同时向三大渠道官方发送请求拉取最新配额数据"
+            title="刷新已添加账号的额度，API 账号除外"
           >
             <svg class="w-3.5 h-3.5" :class="{ 'animate-spin': refreshingAll }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
@@ -233,9 +252,9 @@
       </div>
 
       <!-- Filters & Search Toolbar -->
-      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 text-xs">
+      <div class="flex flex-col gap-3 text-xs">
         <!-- 渠道切换标签页 -->
-        <div class="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+        <div class="flex flex-wrap items-center gap-1.5">
           <button
             v-for="ch in channelFilterTabs"
             :key="ch.value"
@@ -247,7 +266,7 @@
           >
             <span>{{ ch.icon }}</span>
             <span>{{ ch.label }}</span>
-            <span class="text-[10px] px-1.5 py-0.2 rounded-full bg-gray-800/90 font-mono">{{ ch.count }}</span>
+            <span class="dashboard-channel-count text-[10px] px-1.5 py-0.5 rounded-full font-mono">{{ ch.count }}</span>
           </button>
         </div>
 
@@ -256,21 +275,22 @@
           <!-- 状态筛选 -->
           <select v-model="statusFilter" class="input input-sm text-xs py-1 px-2 w-auto">
             <option value="all">全部状态</option>
-            <option value="active">正常 / 激活</option>
-            <option value="error">受限 / 异常</option>
+            <option value="active">状态正常</option>
+            <option value="error">受限 / 待处理</option>
+            <option value="unknown">无额度数据 / API</option>
           </select>
 
           <!-- 排序 -->
           <select v-model="sortOrder" class="input input-sm text-xs py-1 px-2 w-auto">
             <option value="default">默认排序</option>
             <option value="channel">按渠道分组</option>
-            <option value="quota_high">配额从多到少</option>
-            <option value="quota_low">配额从少到多</option>
+            <option value="quota_high">剩余额度从高到低</option>
+            <option value="quota_low">剩余额度从低到高</option>
             <option value="email">按账号排序</option>
           </select>
 
           <!-- 搜索框 -->
-          <div class="relative w-44 md:w-56">
+          <div class="relative min-w-[180px] flex-1">
             <input
               v-model="searchQuery"
               type="text"
@@ -304,13 +324,12 @@
         <table class="w-full text-left text-xs">
           <thead class="border-b border-blue-500/25 bg-blue-500/15 text-blue-200 font-semibold tracking-wider text-[11px] uppercase">
             <tr>
-              <th class="p-3.5 w-28">渠道</th>
               <th class="p-3.5 min-w-[200px]">账号身份</th>
-              <th class="p-3.5 min-w-[220px]">核心额度水位监控</th>
-              <th class="p-3.5 min-w-[150px]">次级指标 / 按量消耗</th>
-              <th class="p-3.5 min-w-[130px]">重置 / 账单周期</th>
-              <th class="p-3.5 w-24">状态</th>
-              <th class="p-3.5 text-right min-w-[180px]">快捷操作</th>
+              <th class="p-3 min-w-[150px]">剩余额度</th>
+              <th class="p-3 min-w-[140px]">其他额度与用量</th>
+              <th class="p-3 min-w-[120px]">重置 / 更新</th>
+              <th class="p-3 min-w-[78px]">状态</th>
+              <th class="p-3 text-right min-w-[156px]">操作</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/80">
@@ -322,16 +341,9 @@
                 'bg-blue-500/15 hover:bg-blue-500/20 border-l-4 border-blue-400': item.channel === 'codex' && item.active,
                 'bg-amber-500/15 hover:bg-amber-500/20 border-l-4 border-amber-400': item.channel === 'antigravity' && item.active,
                 'bg-purple-500/15 hover:bg-purple-500/20 border-l-4 border-purple-400': item.channel === 'cursor' && item.active,
+                'bg-violet-500/15 hover:bg-violet-500/20 border-l-4 border-violet-400': item.channel === 'kiro' && item.active,
               }"
             >
-              <!-- 渠道 -->
-              <td class="p-3 whitespace-nowrap">
-                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border" :class="item.channelBadgeClass">
-                  <span>{{ item.channelIcon }}</span>
-                  <span>{{ item.channelLabel }}</span>
-                </span>
-              </td>
-
               <!-- 账号身份 -->
               <td class="p-3">
                 <div class="flex items-center gap-2.5">
@@ -345,16 +357,18 @@
                     </template>
                   </div>
                   <div class="min-w-0">
-                    <div class="flex items-center gap-1.5">
-                      <span class="font-semibold text-white truncate max-w-[150px]" :title="privacyMode ? '已隐藏' : item.email">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="font-semibold text-white truncate max-w-[130px]" :title="privacyMode ? '已隐藏' : item.email">
                         {{ getUnifiedDisplayName(item) }}
                       </span>
                       <span class="px-1.5 py-0.2 text-[9px] font-mono rounded uppercase shrink-0 border" :class="item.tierBadgeClass">
                         {{ item.tier }}
                       </span>
-                      <span v-if="item.active" class="px-1.5 py-0.2 text-[9px] rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0 font-medium">
-                        当前生效
-                      </span>
+                    </div>
+                    <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-gray-500">
+                      <span>{{ item.channelIcon }} {{ item.channelLabel }}</span>
+                      <span v-if="item.active" class="px-1.5 py-0.5 text-[9px] rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-medium">当前生效</span>
+                      <span v-if="item.channel === 'codex' && (item.raw.in_proxy_pool || item.raw.proxy_enabled)">· 已入池</span>
                     </div>
                     <div v-if="!privacyMode && item.email && item.displayName && item.displayName !== item.email" class="text-[11px] text-gray-500 truncate max-w-[150px]">
                       {{ item.email }}
@@ -413,31 +427,48 @@
                   </div>
                 </template>
 
-                <!-- Codex Quota -->
-                <template v-else>
-                  <div class="space-y-1 max-w-[200px]">
+                <!-- Kiro Quota -->
+                <template v-else-if="item.channel === 'kiro'">
+                  <div class="space-y-1.5 max-w-[200px]">
                     <div class="flex items-center justify-between text-[11px]">
-                      <span class="text-gray-400">5h 限额剩余</span>
-                      <span :class="getQuotaColorClass(item.codex5hPct)" class="font-mono font-bold">
-                        {{ item.codex5hPct != null ? `${item.codex5hPct}%` : (item.raw.quota_is_forbidden ? '受限' : '未查询') }}
-                      </span>
+                      <span class="text-gray-400">Credit 额度</span>
+                      <div class="flex items-center gap-1 font-mono">
+                        <span class="text-gray-400">{{ item.kiroCreditUsed }} / {{ item.kiroCreditLimit }}</span>
+                        <span :class="getQuotaColorClass(item.kiroCreditPct)" class="font-bold">
+                          {{ item.kiroCreditPct }}%
+                        </span>
+                      </div>
                     </div>
                     <div class="h-2 w-full rounded-full bg-slate-800 border border-slate-700/60 p-0.5 overflow-hidden">
                       <div
                         class="h-full rounded-full transition-all"
-                        :class="getQuotaBarClass(item.codex5hPct)"
-                        :style="{ width: `${item.codex5hPct != null ? item.codex5hPct : 100}%` }"
+                        :class="getQuotaBarClass(item.kiroCreditPct)"
+                        :style="{ width: `${Math.min(100, Math.max(0, item.kiroCreditPct))}%` }"
                       ></div>
                     </div>
-                    <div class="flex items-center justify-between text-[10px] text-gray-500">
-                      <span>{{ item.raw.account_type === 'api' ? (item.raw.model || 'API 直通') : `Plan: ${item.raw.plan || 'Plus'}` }}</span>
-                      <span v-if="item.raw.in_proxy_pool || item.raw.proxy_enabled" class="text-blue-400">已入池</span>
+                    <div class="text-[10px] text-gray-500">剩余 {{ item.kiroCreditRemaining }} Credits</div>
+                  </div>
+                </template>
+
+                <!-- Codex: only show windows actually returned by the provider. -->
+                <template v-else>
+                  <div v-if="item.codexQuota.primary" class="space-y-1.5 max-w-[220px]">
+                    <div class="flex items-center justify-between gap-3 text-[11px]">
+                      <span class="text-gray-400">{{ item.codexQuota.primary.label }}剩余</span>
+                      <span :class="getQuotaColorClass(item.primaryPct)" class="font-mono font-bold tabular-nums">{{ item.primaryPct }}%</span>
                     </div>
+                    <div class="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+                      <div class="h-full rounded-full" :class="getQuotaBarClass(item.primaryPct)" :style="{ width: `${item.primaryPct}%` }"></div>
+                    </div>
+                  </div>
+                  <div v-else class="space-y-1 text-xs">
+                    <div class="text-gray-300">{{ item.codexQuota.isAPI ? 'API 账号' : item.statusLabel }}</div>
+                    <div class="text-[11px] text-gray-500">{{ item.codexQuota.isAPI ? '额度由上游提供' : '暂无额度数据' }}</div>
                   </div>
                 </template>
               </td>
 
-              <!-- 次级指标 / 按量消耗 -->
+              <!-- 其他额度与用量 -->
               <td class="p-3 text-[11px]">
                 <template v-if="item.channel === 'antigravity'">
                   <div class="space-y-0.5">
@@ -450,6 +481,10 @@
                     <div class="flex items-center justify-between text-gray-400 text-[10px]">
                       <span>Gemini (5h):</span>
                       <span class="font-mono">{{ item.antigravityGemini5h != null ? `${item.antigravityGemini5h}%` : '--' }}</span>
+                    </div>
+                    <div class="flex items-center justify-between text-gray-400 text-[10px]">
+                      <span>Gemini (周):</span>
+                      <span class="font-mono" :class="getQuotaColorClass(item.antigravityGeminiWeekly)">{{ item.antigravityGeminiWeekly != null ? `${item.antigravityGeminiWeekly}%` : '未返回' }}</span>
                     </div>
                   </div>
                 </template>
@@ -467,20 +502,32 @@
                   </div>
                 </template>
 
-                <template v-else>
-                  <div class="space-y-0.5 text-gray-400 font-mono">
+                <template v-else-if="item.channel === 'kiro'">
+                  <div class="space-y-0.5 font-mono">
                     <div class="flex items-center justify-between">
-                      <span>7d 限额剩余:</span>
-                      <span :class="getQuotaColorClass(item.codex7dPct)">{{ item.codex7dPct != null ? `${item.codex7dPct}%` : '--' }}</span>
+                      <span class="text-gray-400">认证 / 区域:</span>
+                      <span class="text-violet-300">{{ (item.raw.auth_method || 'social').toUpperCase() }} · {{ item.raw.region || 'us-east-1' }}</span>
                     </div>
-                    <div class="text-[10px] text-gray-500">
-                      {{ item.raw.account_type === 'api' ? 'API 渠道' : 'OAuth 渠道' }}
+                    <div class="flex items-center justify-between text-[10px] text-gray-500">
+                      <span>超额费用:</span>
+                      <span>${{ Number(item.raw.overage_charges || 0).toFixed(2) }}</span>
                     </div>
+                  </div>
+                </template>
+
+                <template v-else>
+                  <div class="space-y-1 text-gray-400">
+                    <div v-for="window in item.codexQuota.windows.slice(1)" :key="window.key" class="flex items-center justify-between gap-3">
+                      <span>{{ window.label }}剩余</span>
+                      <span class="font-mono tabular-nums" :class="getQuotaColorClass(window.percentage)">{{ window.percentage }}%</span>
+                    </div>
+                    <div v-if="item.codexQuota.isAPI" class="truncate max-w-[170px]" :title="item.raw.model || item.raw.model_provider">{{ item.raw.model || item.raw.model_provider || '上游服务' }}</div>
+                    <div v-else-if="item.codexQuota.windows.length <= 1" class="text-[11px] text-gray-500">{{ item.codexQuota.primary ? '—' : '刷新额度后查看' }}</div>
                   </div>
                 </template>
               </td>
 
-              <!-- 重置 / 账单周期 -->
+              <!-- 重置 / 更新 -->
               <td class="p-3 text-[11px] text-gray-400">
                 <template v-if="item.channel === 'cursor'">
                   <div>{{ formatBillingCycle(item.raw.billing_cycle_end) }}</div>
@@ -490,22 +537,27 @@
                   <div>{{ formatResetTime(item.antigravityClaudeWeeklyReset, item.antigravityClaudeWeekly) }}</div>
                   <div v-if="item.lastRefreshAt" class="text-[10px] text-gray-500">{{ formatRelativeTime(item.lastRefreshAt) }}</div>
                 </template>
+                <template v-else-if="item.channel === 'kiro'">
+                  <div>{{ formatBillingCycle(item.raw.next_reset_at) }}</div>
+                  <div v-if="item.lastRefreshAt" class="text-[10px] text-gray-500">{{ formatRelativeTime(item.lastRefreshAt) }}</div>
+                </template>
                 <template v-else>
-                  <div>{{ item.raw.account_type === 'api' ? '持续计费' : '按月续费' }}</div>
+                  <div>{{ item.codexQuota.isAPI ? '由上游服务提供' : item.codexQuota.primary?.resetAt ? formatResetTime(item.codexQuota.primary.resetAt) : '未提供重置时间' }}</div>
                   <div v-if="item.lastRefreshAt" class="text-[10px] text-gray-500">{{ formatRelativeTime(item.lastRefreshAt) }}</div>
                 </template>
               </td>
 
               <!-- 状态 -->
-              <td class="p-3">
+              <td class="p-3 whitespace-nowrap">
                 <span v-if="item.statusType === 'success'" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span> 正常
+                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span> {{ item.statusLabel || '正常' }}
                 </span>
                 <span v-else-if="item.statusType === 'danger'" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-500/15 text-rose-300 border border-rose-500/30" :title="item.statusMessage">
-                  <span class="h-1.5 w-1.5 rounded-full bg-rose-400"></span> 受限
+                  <span class="h-1.5 w-1.5 rounded-full bg-rose-400"></span> {{ item.statusLabel || '异常' }}
                 </span>
+                <span v-else-if="item.statusType === 'neutral'" class="dashboard-status-neutral" :title="item.statusMessage">{{ item.statusLabel || '未查询' }}</span>
                 <span v-else class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30" :title="item.statusMessage">
-                  <span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span> 待查
+                  <span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span> {{ item.statusLabel || '待处理' }}
                 </span>
               </td>
 
@@ -514,23 +566,24 @@
                 <div class="flex items-center justify-end gap-1.5">
                   <button
                     @click="activateAccount(item)"
-                    :disabled="item.active || activatingId === item.id"
+                    :disabled="item.active || activatingId === item.uniqueKey"
                     class="btn btn-xs"
                     :class="item.active ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 font-semibold cursor-default' : 'btn-primary'"
                     :title="item.active ? '当前生效中' : '设为当前渠道的主账号'"
                   >
-                    <span v-if="activatingId === item.id" class="animate-spin text-[10px]">⏳</span>
+                    <span v-if="activatingId === item.uniqueKey" class="animate-spin text-[10px]">⏳</span>
                     <span v-else-if="item.active">✓ 生效中</span>
                     <span v-else>设为当前</span>
                   </button>
 
                   <button
+                    v-if="item.channel !== 'codex' || !item.codexQuota.isAPI"
                     @click="refreshAccount(item)"
-                    :disabled="refreshingId === item.id"
+                    :disabled="refreshingId === item.uniqueKey"
                     class="btn btn-xs btn-secondary"
                     title="刷新该账号配额"
                   >
-                    <svg class="w-3 h-3" :class="{ 'animate-spin': refreshingId === item.id }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg class="w-3 h-3" :class="{ 'animate-spin': refreshingId === item.uniqueKey }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
                     </svg>
                   </button>
@@ -552,7 +605,7 @@
       </div>
 
       <!-- View 2: 卡片看板模式 (Cards Mode) -->
-      <div v-else class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      <div v-else class="dashboard-account-cards grid gap-3.5">
         <div
           v-for="item in paginatedUnifiedAccounts"
           :key="item.uniqueKey"
@@ -561,6 +614,7 @@
             'ring-2 ring-blue-500/50 border-blue-500/50 bg-gradient-to-b from-blue-950/20 to-slate-900/90': item.channel === 'codex' && item.active,
             'ring-2 ring-amber-500/50 border-amber-500/50 bg-gradient-to-b from-amber-950/20 to-slate-900/90': item.channel === 'antigravity' && item.active,
             'ring-2 ring-purple-500/50 border-purple-500/50 bg-gradient-to-b from-purple-950/20 to-slate-900/90': item.channel === 'cursor' && item.active,
+            'ring-2 ring-violet-500/50 border-violet-500/50 bg-gradient-to-b from-violet-950/20 to-slate-900/90': item.channel === 'kiro' && item.active,
           }"
         >
           <!-- Card Header & Body Section -->
@@ -608,6 +662,7 @@
                 </span>
                 <span v-if="item.statusType === 'success'" class="h-2 w-2 rounded-full bg-emerald-400 inline-block" title="状态正常"></span>
                 <span v-else-if="item.statusType === 'danger'" class="h-2 w-2 rounded-full bg-rose-400 inline-block animate-pulse" :title="item.statusMessage || '状态受限/异常'"></span>
+                <span v-else-if="item.statusType === 'neutral'" class="h-2 w-2 rounded-full bg-gray-400 inline-block" :title="item.statusMessage"></span>
                 <span v-else class="h-2 w-2 rounded-full bg-amber-400 inline-block" :title="item.statusMessage || '状态过期/待查'"></span>
               </div>
             </div>
@@ -650,7 +705,11 @@
                   </div>
                   <div class="flex items-center justify-between text-[10px] text-gray-400">
                     <span>重置: {{ formatResetTime(item.antigravityClaude5hReset, item.antigravityClaude5h) }}</span>
-                    <span>周: {{ item.antigravityClaudeWeekly != null ? `${item.antigravityClaudeWeekly}%` : '--' }}</span>
+                    <span>Claude 周: {{ item.antigravityClaudeWeekly != null ? `${item.antigravityClaudeWeekly}%` : '未返回' }}</span>
+                  </div>
+                  <div class="flex items-center justify-between gap-2 border-t border-gray-700/60 pt-2 text-[10px] text-gray-400">
+                    <span>Gemini 5h <b class="font-mono" :class="getQuotaColorClass(item.antigravityGemini5h)">{{ item.antigravityGemini5h != null ? `${item.antigravityGemini5h}%` : '未返回' }}</b></span>
+                    <span>周 <b class="font-mono" :class="getQuotaColorClass(item.antigravityGeminiWeekly)">{{ item.antigravityGeminiWeekly != null ? `${item.antigravityGeminiWeekly}%` : '未返回' }}</b></span>
                   </div>
                 </div>
               </template>
@@ -681,27 +740,52 @@
                 </div>
               </template>
 
-              <!-- Codex Quota Card Body -->
-              <template v-else>
+              <!-- Kiro Quota Card Body -->
+              <template v-else-if="item.channel === 'kiro'">
                 <div class="rounded-xl bg-slate-800/80 p-3 border border-slate-700/70 space-y-1.5 shadow-inner">
                   <div class="flex items-center justify-between text-xs">
-                    <span class="text-gray-300 font-medium">5h 限额剩余</span>
-                    <span :class="item.statusType === 'danger' && item.codex5hPct == null ? 'text-rose-400 font-bold' : getQuotaColorClass(item.codex5hPct)" class="font-mono font-bold">
-                      {{ item.statusType === 'danger' && item.codex5hPct == null ? '受限 (403)' : (item.codex5hPct != null ? `${item.codex5hPct}%` : (item.raw.quota_is_forbidden ? '受限' : '未查询')) }}
-                    </span>
+                    <span class="text-gray-300 font-medium">Credit 额度</span>
+                    <div class="flex items-center gap-1 font-mono">
+                      <span class="text-gray-400">{{ item.kiroCreditUsed }} / {{ item.kiroCreditLimit }}</span>
+                      <span :class="item.statusType === 'danger' && item.kiroCreditPct === 0 ? 'text-rose-400 font-bold' : getQuotaColorClass(item.kiroCreditPct)" class="font-bold">
+                        {{ item.kiroCreditPct }}%
+                      </span>
+                    </div>
                   </div>
                   <div class="h-2 w-full rounded-full bg-slate-900 border border-slate-700/60 p-0.5 overflow-hidden">
                     <div
                       class="h-full rounded-full transition-all"
-                      :class="item.statusType === 'danger' && !item.codex5hPct ? 'bg-rose-500' : getQuotaBarClass(item.codex5hPct)"
-                      :style="{ width: `${item.statusType === 'danger' && !item.codex5hPct ? 0 : (item.codex5hPct != null ? item.codex5hPct : 0)}%` }"
+                      :class="item.statusType === 'danger' && !item.kiroCreditPct ? 'bg-rose-500' : getQuotaBarClass(item.kiroCreditPct)"
+                      :style="{ width: `${Math.min(100, Math.max(0, item.kiroCreditPct))}%` }"
                     ></div>
                   </div>
                   <div class="flex items-center justify-between text-[10px] text-gray-400">
-                    <span>{{ item.raw.account_type === 'api' ? 'API 账号' : `Plan: ${item.raw.plan || 'Plus'}` }}</span>
-                    <span v-if="item.raw.in_proxy_pool || item.raw.proxy_enabled" class="text-blue-400 font-medium">已入池</span>
-                    <span v-else class="text-gray-500">未入池</span>
+                    <span>剩余 {{ item.kiroCreditRemaining }} Credits</span>
+                    <span class="font-mono text-violet-300">{{ (item.raw.auth_method || 'social').toUpperCase() }}</span>
                   </div>
+                </div>
+              </template>
+
+              <!-- Codex: weekly first, with optional additional windows. -->
+              <template v-else>
+                <div class="dashboard-quota-panel space-y-2.5">
+                  <template v-if="item.codexQuota.windows.length">
+                    <div v-for="window in item.codexQuota.windows" :key="window.key" class="space-y-1.5">
+                      <div class="flex items-center justify-between gap-3 text-xs">
+                        <span class="text-gray-300">{{ window.label }}剩余</span>
+                        <span class="font-mono font-bold tabular-nums" :class="getQuotaColorClass(window.percentage)">{{ window.percentage }}%</span>
+                      </div>
+                      <div class="h-2 w-full rounded-full bg-slate-900 overflow-hidden">
+                        <div class="h-full rounded-full" :class="getQuotaBarClass(window.percentage)" :style="{ width: `${window.percentage}%` }"></div>
+                      </div>
+                      <div class="text-[10px] text-gray-400">{{ window.resetAt ? `重置：${formatResetTime(window.resetAt)}` : '未提供重置时间' }}</div>
+                    </div>
+                  </template>
+                  <div v-else class="space-y-1 text-xs">
+                    <div class="text-gray-300">{{ item.codexQuota.isAPI ? 'API 账号 · 额度由上游提供' : item.statusMessage }}</div>
+                    <div v-if="item.codexQuota.isAPI" class="truncate text-[11px] text-gray-500">{{ item.raw.model || item.raw.model_provider || '前往账号管理查看配置' }}</div>
+                  </div>
+                  <div v-if="item.lastRefreshAt" class="text-[10px] text-gray-500">额度更新于 {{ formatRelativeTime(item.lastRefreshAt) }}</div>
                 </div>
               </template>
             </div>
@@ -711,22 +795,23 @@
           <div class="flex items-center justify-between pt-2.5 border-t border-slate-800/80 gap-2">
             <button
               @click="activateAccount(item)"
-              :disabled="item.active || activatingId === item.id"
+              :disabled="item.active || activatingId === item.uniqueKey"
               class="btn btn-xs flex-1"
               :class="item.active ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 font-semibold cursor-default' : 'btn-primary'"
             >
-              <span v-if="activatingId === item.id" class="animate-spin text-[10px]">⏳</span>
+              <span v-if="activatingId === item.uniqueKey" class="animate-spin text-[10px]">⏳</span>
               <span v-else-if="item.active">✓ 生效中</span>
               <span v-else>设为当前</span>
             </button>
 
             <button
+              v-if="item.channel !== 'codex' || !item.codexQuota.isAPI"
               @click="refreshAccount(item)"
-              :disabled="refreshingId === item.id"
+              :disabled="refreshingId === item.uniqueKey"
               class="btn btn-xs btn-secondary"
               title="刷新配额"
             >
-              <svg class="w-3 h-3" :class="{ 'animate-spin': refreshingId === item.id }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg class="w-3 h-3" :class="{ 'animate-spin': refreshingId === item.uniqueKey }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
               </svg>
             </button>
@@ -903,98 +988,28 @@
       </div>
     </section>
 
-    <!-- 5. System Runtime & Architecture -->
-    <div class="grid min-h-0 flex-1 items-stretch gap-5 xl:grid-cols-[minmax(0,1.4fr)_360px]">
-      <section class="card p-5 space-y-4">
-        <div>
-          <h2 class="text-lg font-semibold text-white">多渠道集成指南与架构</h2>
-          <p class="mt-1 text-sm text-gray-400">EasyLLM 已深度整合三大渠道，赋能全场景 AI 开发体验。</p>
-        </div>
-        <div class="grid sm:grid-cols-3 gap-3 pt-1">
-          <div class="rounded-xl border border-blue-500/20 bg-blue-500/5 p-4 space-y-2">
-            <div class="text-sm font-semibold text-blue-300 flex items-center gap-1.5">
-              <span>🤖</span>
-              <span>OpenAI / Codex</span>
-            </div>
-            <p class="text-xs text-gray-400 leading-relaxed">
-              支持 OAuth 与 API 账号轮询池，无缝支持 GPT-5 / 6 系列模型映射与本地直通代理。
-            </p>
-            <div class="pt-1">
-              <button @click="router.push('/codex')" class="text-xs text-blue-400 hover:underline">管理 Codex 账号 →</button>
-            </div>
-          </div>
-
-          <div class="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 space-y-2">
-            <div class="text-sm font-semibold text-amber-300 flex items-center gap-1.5">
-              <span>🚀</span>
-              <span>Google Antigravity</span>
-            </div>
-            <p class="text-xs text-gray-400 leading-relaxed">
-              直连 Google 官方 OAuth，支持 Claude 与 Gemini 5小时/每周动态滑动窗口配额监控与一键唤醒。
-            </p>
-            <div class="pt-1">
-              <button @click="router.push('/antigravity')" class="text-xs text-amber-400 hover:underline">管理 Antigravity →</button>
-            </div>
-          </div>
-
-          <div class="rounded-xl border border-purple-500/20 bg-purple-500/5 p-4 space-y-2">
-            <div class="text-sm font-semibold text-purple-300 flex items-center gap-1.5">
-              <span>⚡</span>
-              <span>Cursor IDE 接入</span>
-            </div>
-            <p class="text-xs text-gray-400 leading-relaxed">
-              一键读取本机 Cursor IDE 登录会话，实时统计 Included Fast 请求剩余与超额 On-Demand 账单消耗。
-            </p>
-            <div class="pt-1">
-              <button @click="router.push('/cursor')" class="text-xs text-purple-400 hover:underline">管理 Cursor →</button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="space-y-4">
-        <article class="card runtime-status-card p-5">
-          <div>
-            <h2 class="text-lg font-semibold text-white">运行状态</h2>
-            <p class="mt-1 text-sm text-gray-500">来自本机 Go 进程的实时环境信息。</p>
-          </div>
-          <dl class="runtime-status-list">
-            <div class="runtime-status-row">
-              <dt>版本</dt>
-              <dd class="runtime-status-value">v{{ sysInfo.version || '-' }}</dd>
-            </div>
-            <div class="runtime-status-row">
-              <dt>运行时间</dt>
-              <dd class="runtime-status-value">{{ sysInfo.uptime || '-' }}</dd>
-            </div>
-            <div class="runtime-status-row">
-              <dt>数据库</dt>
-              <dd class="runtime-status-value">{{ sysInfo.db_type || '-' }}</dd>
-            </div>
-            <div class="runtime-status-row">
-              <dt>端口</dt>
-              <dd class="runtime-status-value">{{ sysInfo.server_port || 8022 }}</dd>
-            </div>
-            <div class="runtime-status-row">
-              <dt>Goroutines</dt>
-              <dd class="runtime-status-value">{{ sysInfo.goroutines || '-' }}</dd>
-            </div>
-            <div class="runtime-status-row">
-              <dt>内存占用</dt>
-              <dd class="runtime-status-value">{{ sysInfo.memory_alloc_mb || '-' }} MB</dd>
-            </div>
-          </dl>
-        </article>
-      </section>
-    </div>
+    <section class="card p-4">
+      <div class="flex items-center justify-between gap-3">
+        <h2 class="text-sm font-semibold text-white">本机运行状态</h2>
+        <button class="text-xs text-blue-400 hover:underline" @click="router.push('/settings')">系统设置 →</button>
+      </div>
+      <dl class="dashboard-runtime-grid mt-3">
+        <div><dt>版本</dt><dd>{{ sysInfo.version ? `v${sysInfo.version}` : '—' }}</dd></div>
+        <div><dt>运行时间</dt><dd>{{ sysInfo.uptime || '—' }}</dd></div>
+        <div><dt>端口</dt><dd>{{ sysInfo.server_port || 8022 }}</dd></div>
+        <div><dt>数据库</dt><dd>{{ sysInfo.db_type || '—' }}</dd></div>
+        <div><dt>内存占用</dt><dd>{{ sysInfo.memory_alloc_mb ?? '—' }} MB</dd></div>
+      </dl>
+    </section>
   </div>
 </template>
 
 <script setup>
 import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import api, { openaiAPI, relayAPI, settingsAPI, antigravityAPI, cursorAPI, longApi } from '@/api'
+import api, { openaiAPI, relayAPI, settingsAPI, antigravityAPI, cursorAPI, kiroAPI, longApi } from '@/api'
 import { filterAPIAccounts, filterOAuthAccounts } from '@/lib/accounts'
+import { compareQuotaRemaining, getCodexDashboardQuota, quotaRefreshProblem } from '@/lib/dashboardQuota'
 
 const notify = inject('notify', (msg, type) => alert(msg))
 const confirmOperation = inject('confirmOperation')
@@ -1005,10 +1020,11 @@ const refreshingAll = ref(false)
 const refreshingId = ref(null)
 const activatingId = ref(null)
 
-// 3 Channels Data
+// 4 Channels Data
 const codexAccounts = ref([])
 const antigravityAccounts = ref([])
 const cursorAccounts = ref([])
+const kiroAccounts = ref([])
 
 const pool = ref({})
 const sysInfo = ref({})
@@ -1040,14 +1056,21 @@ function togglePrivacyMode() {
   localStorage.setItem('easyllm.dashboard.privacyMode', flag)
   localStorage.setItem('easyllm.antigravity.privacyMode', flag)
   localStorage.setItem('easyllm.cursor.privacyMode', flag)
+  localStorage.setItem('easyllm.kiro.privacyMode', flag)
   notify(privacyMode.value ? '已开启一键隐私模式：全局脱敏隐藏账号ID、邮箱与敏感信息' : '已关闭隐私模式：正常显示账号信息', 'info')
 }
 
 // Sub-computations for Codex
 const oauthAccounts = computed(() => filterOAuthAccounts(codexAccounts.value))
 const apiAccounts = computed(() => filterAPIAccounts(codexAccounts.value))
-const activeOAuthCount = computed(() => oauthAccounts.value.filter((a) => a.is_codex_active).length)
-const activeAPICount = computed(() => apiAccounts.value.filter((a) => a.is_codex_active).length)
+const codexWeeklyStats = computed(() => {
+  const percentages = oauthAccounts.value
+    .map(account => getCodexDashboardQuota(account, nowTimestamp.value))
+    .filter(quota => quota.statusType !== 'danger')
+    .map(quota => quota.windows.find(window => window.key === 'weekly')?.percentage)
+    .filter(percentage => percentage != null)
+  return { count: percentages.length, average: percentages.length ? Math.round(percentages.reduce((sum, value) => sum + value, 0) / percentages.length) : null }
+})
 
 // Sub-computations for Antigravity
 const activeAntigravityAccount = computed(() => antigravityAccounts.value.find((a) => a.active))
@@ -1074,6 +1097,18 @@ const totalCursorFastRemaining = computed(() => {
 const totalCursorOnDemandSpend = computed(() => {
   const cents = cursorAccounts.value.reduce((s, a) => s + (a.on_demand_used_cents || 0), 0)
   return (cents / 100).toFixed(2)
+})
+
+// Sub-computations for Kiro
+const activeKiroAccount = computed(() => kiroAccounts.value.find((a) => a.active))
+const totalKiroCreditsRemaining = computed(() => {
+  const sum = kiroAccounts.value.reduce((s, a) => s + (Number(a.credit_remaining) || 0), 0)
+  return Number.isInteger(sum) ? sum : sum.toFixed(1)
+})
+const avgKiroCreditPct = computed(() => {
+  if (!kiroAccounts.value.length) return 0
+  const sum = kiroAccounts.value.reduce((s, a) => s + (Number(a.credit_percentage) || 0), 0)
+  return Math.round(sum / kiroAccounts.value.length)
 })
 
 // ── Antigravity Quota Parsing Helpers ─────────────────────────
@@ -1123,34 +1158,8 @@ const unifiedAccounts = computed(() => {
 
   // 1. Codex accounts
   codexAccounts.value.forEach(acc => {
-    const isOAuth = acc.account_type !== 'api'
-    const pct5h = acc.quota_5h_used_percent != null ? Math.round(100 - acc.quota_5h_used_percent) : null
-    const pct7d = acc.quota_7d_used_percent != null ? Math.round(100 - acc.quota_7d_used_percent) : null
-    const isForbidden = !!acc.quota_is_forbidden
-    const isReauth = acc.status === 'reauth_required'
-    const isExpired = !!(acc.expires_at && new Date(acc.expires_at).getTime() < Date.now())
-    const isExhausted = (pct5h !== null && pct5h <= 0) || (pct7d !== null && pct7d <= 0)
-    const hasHttpErr = !!(acc._quota_http_status && acc._quota_http_status >= 400 && acc._quota_http_status !== 401 && acc._quota_http_status !== 403)
-
-    let statusType = 'success'
-    let statusMessage = '正常'
-    if (isForbidden) {
-      statusType = 'danger'
-      statusMessage = '403 Forbidden: 账号受限或被风控'
-    } else if (isReauth) {
-      statusType = 'danger'
-      statusMessage = '登录已失效，需重新授权登录'
-    } else if (hasHttpErr) {
-      statusType = 'danger'
-      statusMessage = `配额查询异常 (HTTP ${acc._quota_http_status})`
-    } else if (isExpired) {
-      statusType = 'warning'
-      statusMessage = 'Token 已过期，请刷新'
-    } else if (isExhausted) {
-      statusType = 'warning'
-      statusMessage = '额度已用尽 (5h / 7d)'
-    }
-
+    const quota = getCodexDashboardQuota(acc, nowTimestamp.value)
+    const isOAuth = !quota.isAPI
     list.push({
       uniqueKey: `codex-${acc.id}`,
       id: acc.id,
@@ -1166,13 +1175,12 @@ const unifiedAccounts = computed(() => {
       tier: isOAuth ? (acc.plan || 'OAuth') : 'API',
       tierBadgeClass: isOAuth ? 'bg-blue-500/15 text-blue-300 border-blue-500/25' : 'bg-gray-700/60 text-gray-300 border-gray-600/30',
       active: !!acc.is_codex_active,
-      statusType,
-      statusMessage,
-      lastRefreshAt: acc.updated_at || acc.created_at || '',
-      // quota indicators
-      primaryPct: pct5h,
-      codex5hPct: pct5h,
-      codex7dPct: pct7d,
+      statusType: quota.statusType,
+      statusLabel: quota.statusLabel,
+      statusMessage: quota.statusMessage,
+      lastRefreshAt: isOAuth ? acc.quota_updated_at || '' : '',
+      primaryPct: quota.primaryPct,
+      codexQuota: quota,
       raw: acc,
     })
   })
@@ -1182,6 +1190,7 @@ const unifiedAccounts = computed(() => {
     const claude5h = getBucketPercentage(acc, 'claude:5h')
     const claudeWeekly = getBucketPercentage(acc, 'claude:weekly')
     const gemini5h = getBucketPercentage(acc, 'gemini:5h')
+    const geminiWeekly = getBucketPercentage(acc, 'gemini:weekly')
     const isForbidden = acc.status === 'forbidden'
     const isExpired = acc.status === 'expired'
     const isError = acc.status === 'error'
@@ -1224,6 +1233,7 @@ const unifiedAccounts = computed(() => {
       antigravityClaudeWeekly: claudeWeekly,
       antigravityClaudeWeeklyReset: getBucketResetTime(acc, 'claude:weekly'),
       antigravityGemini5h: gemini5h,
+      antigravityGeminiWeekly: geminiWeekly,
       raw: acc,
     })
   })
@@ -1276,6 +1286,52 @@ const unifiedAccounts = computed(() => {
     })
   })
 
+  // 4. Kiro accounts
+  kiroAccounts.value.forEach(acc => {
+    const isForbidden = acc.status === 'forbidden'
+    const isExpired = acc.status === 'expired'
+    const isError = acc.status === 'error'
+
+    let statusType = 'success'
+    let statusMessage = '正常'
+    if (isForbidden) {
+      statusType = 'danger'
+      statusMessage = '403 Forbidden: 账号无访问权限或已被风控'
+    } else if (isError) {
+      statusType = 'danger'
+      statusMessage = acc.status_message ? `配额拉取异常: ${acc.status_message}` : '配额拉取异常'
+    } else if (isExpired) {
+      statusType = 'warning'
+      statusMessage = 'Token 已过期或失效，请刷新或重新登录'
+    }
+
+    list.push({
+      uniqueKey: `kiro-${acc.id}`,
+      id: acc.id,
+      channel: 'kiro',
+      channelLabel: 'Kiro',
+      channelIcon: '👻',
+      channelBadgeClass: 'border-violet-500/30 bg-violet-500/10 text-violet-300',
+      avatarClass: 'bg-gradient-to-br from-violet-600 to-fuchsia-800 text-white border-violet-500/30',
+      avatarInitial: (acc.display_name || acc.email || 'K').slice(0, 1).toUpperCase(),
+      avatarUrl: null,
+      email: acc.email || '',
+      displayName: acc.display_name || acc.email || 'Kiro 账号',
+      tier: (acc.subscription_title || 'KIRO FREE').toUpperCase(),
+      tierBadgeClass: 'bg-violet-500/15 text-violet-300 border-violet-500/25',
+      active: !!acc.active,
+      statusType,
+      statusMessage,
+      lastRefreshAt: acc.last_refresh_at || '',
+      primaryPct: acc.credit_percentage,
+      kiroCreditPct: acc.credit_percentage ?? 0,
+      kiroCreditUsed: Number(acc.credit_used || 0).toFixed(acc.credit_used % 1 === 0 ? 0 : 1),
+      kiroCreditLimit: Number(acc.credit_limit || 0).toFixed(acc.credit_limit % 1 === 0 ? 0 : 1),
+      kiroCreditRemaining: Number(acc.credit_remaining || 0).toFixed(acc.credit_remaining % 1 === 0 ? 0 : 1),
+      raw: acc,
+    })
+  })
+
   return list
 })
 
@@ -1285,6 +1341,7 @@ const channelFilterTabs = computed(() => [
   { value: 'codex', label: 'Codex', icon: '🤖', count: codexAccounts.value.length },
   { value: 'antigravity', label: 'Antigravity', icon: '🚀', count: antigravityAccounts.value.length },
   { value: 'cursor', label: 'Cursor', icon: '⚡', count: cursorAccounts.value.length },
+  { value: 'kiro', label: 'Kiro', icon: '👻', count: kiroAccounts.value.length },
 ])
 
 const filteredUnifiedAccounts = computed(() => {
@@ -1299,7 +1356,9 @@ const filteredUnifiedAccounts = computed(() => {
   if (statusFilter.value === 'active') {
     list = list.filter(item => item.statusType === 'success')
   } else if (statusFilter.value === 'error') {
-    list = list.filter(item => item.statusType !== 'success')
+    list = list.filter(item => item.statusType === 'danger' || item.statusType === 'warning')
+  } else if (statusFilter.value === 'unknown') {
+    list = list.filter(item => item.statusType === 'neutral')
   }
 
   // Search filter
@@ -1315,12 +1374,12 @@ const filteredUnifiedAccounts = computed(() => {
 
   // Sort
   if (sortOrder.value === 'channel') {
-    const order = { codex: 1, antigravity: 2, cursor: 3 }
+    const order = { codex: 1, antigravity: 2, cursor: 3, kiro: 4 }
     list.sort((a, b) => (order[a.channel] || 9) - (order[b.channel] || 9))
   } else if (sortOrder.value === 'quota_high') {
-    list.sort((a, b) => (b.primaryPct || 0) - (a.primaryPct || 0))
+    list.sort((a, b) => compareQuotaRemaining(a, b, 'desc'))
   } else if (sortOrder.value === 'quota_low') {
-    list.sort((a, b) => (a.primaryPct || 0) - (b.primaryPct || 0))
+    list.sort((a, b) => compareQuotaRemaining(a, b, 'asc'))
   } else if (sortOrder.value === 'email') {
     list.sort((a, b) => (a.email || '').localeCompare(b.email || ''))
   } else {
@@ -1348,8 +1407,12 @@ const paginationRangeText = computed(() => {
   return `${start}-${end} / 共 ${filteredUnifiedAccounts.value.length} 个账号`
 })
 
-watch([selectedChannel, statusFilter, searchQuery], () => {
+watch([selectedChannel, statusFilter, searchQuery, sortOrder], () => {
   currentPage.value = 1
+})
+
+watch(totalPages, total => {
+  currentPage.value = Math.min(currentPage.value, total)
 })
 
 function getUnifiedDisplayName(item) {
@@ -1363,7 +1426,7 @@ function getUnifiedDisplayName(item) {
 
 // ── Quota Action Handlers ─────────────────────────────────────
 async function activateAccount(item) {
-  activatingId.value = item.id
+  activatingId.value = item.uniqueKey
   try {
     if (item.channel === 'codex') {
       await api.post(`/openai/accounts/${item.id}/switch`)
@@ -1377,6 +1440,9 @@ async function activateAccount(item) {
     } else if (item.channel === 'cursor') {
       await cursorAPI.activate(item.id)
       notify(`已激活 Cursor 账号「${getUnifiedDisplayName(item)}」并同步写回 IDE`, 'success')
+    } else if (item.channel === 'kiro') {
+      await kiroAPI.activate(item.id)
+      notify(`已激活 Kiro 账号「${getUnifiedDisplayName(item)}」并同步写入本地 SSO 缓存`, 'success')
     }
     await loadDashboard()
   } catch (err) {
@@ -1387,10 +1453,13 @@ async function activateAccount(item) {
 }
 
 async function refreshAccount(item) {
-  refreshingId.value = item.id
+  if (item.channel === 'codex' && item.codexQuota.isAPI) return
+  refreshingId.value = item.uniqueKey
   try {
     if (item.channel === 'codex') {
-      await longApi.post('/openai/accounts/fetch-quotas', { ids: [item.id] })
+      const result = await longApi.post('/openai/accounts/fetch-quotas', { ids: [item.id] })
+      const problem = quotaRefreshProblem(result)
+      if (problem) throw new Error(problem)
       notify(`Codex 账号「${getUnifiedDisplayName(item)}」配额已更新`, 'success')
     } else if (item.channel === 'antigravity') {
       await antigravityAPI.refresh(item.id)
@@ -1398,11 +1467,14 @@ async function refreshAccount(item) {
     } else if (item.channel === 'cursor') {
       await cursorAPI.refresh(item.id)
       notify(`Cursor 账号「${getUnifiedDisplayName(item)}」配额已更新`, 'success')
+    } else if (item.channel === 'kiro') {
+      await kiroAPI.refresh(item.id)
+      notify(`Kiro 账号「${getUnifiedDisplayName(item)}」配额已更新`, 'success')
     }
-    await loadDashboard()
   } catch (err) {
     notify(`刷新配额失败: ${err.message}`, 'error')
   } finally {
+    await loadDashboard()
     refreshingId.value = null
   }
 }
@@ -1411,22 +1483,30 @@ function goToChannel(channel) {
   if (channel === 'codex') router.push('/codex')
   else if (channel === 'antigravity') router.push('/antigravity')
   else if (channel === 'cursor') router.push('/cursor')
+  else if (channel === 'kiro') router.push('/kiro')
 }
 
 async function refreshAllQuotas() {
+  const tasks = []
+  if (oauthAccounts.value.length) tasks.push({ label: 'Codex', run: () => longApi.post('/openai/accounts/fetch-quotas', { ids: oauthAccounts.value.map(account => account.id) }) })
+  if (antigravityAccounts.value.length) tasks.push({ label: 'Antigravity', run: () => antigravityAPI.refreshAll() })
+  if (cursorAccounts.value.length) tasks.push({ label: 'Cursor', run: () => cursorAPI.refreshAll() })
+  if (kiroAccounts.value.length) tasks.push({ label: 'Kiro', run: () => kiroAPI.refreshAll() })
+  if (!tasks.length) {
+    notify('暂无可刷新额度的账号', 'info')
+    return
+  }
   refreshingAll.value = true
   try {
-    const promises = [
-      longApi.post('/openai/accounts/fetch-quotas', { ids: [] }).catch(e => console.warn('Codex refresh failed:', e)),
-      antigravityAPI.refreshAll().catch(e => console.warn('Antigravity refresh failed:', e)),
-      cursorAPI.refreshAll().catch(e => console.warn('Cursor refresh failed:', e)),
-    ]
-    await Promise.all(promises)
-    notify('全渠道配额刷新已触发完成！', 'success')
-    await loadDashboard()
-  } catch (err) {
-    notify('全渠道配额刷新失败: ' + err.message, 'error')
+    const results = await Promise.allSettled(tasks.map(task => task.run()))
+    const problems = results.flatMap((result, index) => {
+      const message = result.status === 'rejected' ? result.reason.message || '请求失败' : quotaRefreshProblem(result.value)
+      return message ? [`${tasks[index].label}：${message}`] : []
+    })
+    if (problems.length) notify(`额度刷新存在失败，${problems.join('；')}`, results.every(result => result.status === 'rejected') ? 'error' : 'warning')
+    else notify('各渠道额度已更新', 'success')
   } finally {
+    await loadDashboard()
     refreshingAll.value = false
   }
 }
@@ -1676,18 +1756,20 @@ async function refreshCallSections(options = {}) {
 async function loadDashboard() {
   loading.value = true
   try {
-    const [accountData, poolData, systemData, agyData, curData] = await Promise.all([
+    const [accountData, poolData, systemData, agyData, curData, kiroData] = await Promise.all([
       openaiAPI.list().catch(() => []),
       api.get('/openai/service-config').catch(() => ({})),
       settingsAPI.systemInfo().catch(() => ({})),
       antigravityAPI.list().catch(() => []),
       cursorAPI.list().catch(() => []),
+      kiroAPI.list().catch(() => []),
     ])
     codexAccounts.value = Array.isArray(accountData) ? accountData : []
     pool.value = poolData || {}
     sysInfo.value = systemData || {}
     antigravityAccounts.value = Array.isArray(agyData) ? agyData : []
     cursorAccounts.value = Array.isArray(curData) ? curData : []
+    kiroAccounts.value = Array.isArray(kiroData) ? kiroData : []
     await refreshCallSections()
   } catch (error) {
     notify?.(error.message || '加载总览失败', 'error')
@@ -1732,7 +1814,38 @@ function statusClass(status) {
 
 <style scoped>
 .dashboard-page {
-  min-height: 100vh;
+  min-height: 100%;
+  container-type: inline-size;
+}
+
+.dashboard-account-board {
+  border-color: var(--app-border);
+}
+
+.dashboard-stats-grid,
+.dashboard-account-cards {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container (min-width: 560px) {
+  .dashboard-stats-grid,
+  .dashboard-account-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 900px) {
+  .dashboard-stats-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .dashboard-account-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.dashboard-channel-count {
+  background: var(--app-control-bg);
+  color: var(--app-text-secondary);
 }
 
 .stable-action-row {
@@ -1743,59 +1856,39 @@ function statusClass(status) {
   @apply whitespace-nowrap;
 }
 
-.runtime-status-card {
-  min-height: 240px;
-  height: 100%;
+.dashboard-runtime-grid {
+  @apply grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5;
 }
-
-.runtime-status-list {
-  display: grid;
-  gap: 0.75rem;
-  margin-top: 1rem;
+.dashboard-runtime-grid dt {
   color: var(--app-text-muted);
-  font-size: 0.875rem;
+  font-size: .75rem;
 }
-
-.runtime-status-row {
-  display: grid;
-  grid-template-columns: minmax(7rem, 1fr) minmax(0, auto);
-  align-items: center;
-  column-gap: 1rem;
-  min-height: 1.5rem;
-}
-
-.runtime-status-value {
-  min-width: 0;
+.dashboard-runtime-grid dd {
+  margin-top: .25rem;
   color: var(--app-text);
+  font-size: .8125rem;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-  text-align: right;
 }
-
+.dashboard-status-neutral {
+  @apply inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] whitespace-nowrap;
+  background: var(--app-control-bg);
+  border-color: var(--app-border);
+  color: var(--app-text-muted);
+}
+.dashboard-quota-panel {
+  @apply rounded-xl border p-3;
+  background: var(--app-surface-muted);
+  border-color: var(--app-border);
+}
 .dashboard-hero {
   border-radius: 1rem;
   border: 1px solid var(--app-border-soft);
-  background:
-    linear-gradient(135deg, var(--app-accent-tint), transparent 58%),
-    var(--app-surface-muted);
+  background: var(--app-surface);
   padding: 1.25rem;
   box-shadow: var(--app-shadow-lg);
 }
 
-.dashboard-hero__badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  border-radius: 9999px;
-  border: 1px solid color-mix(in srgb, var(--app-accent) 25%, transparent);
-  background: var(--app-accent-tint);
-  padding: 0.25rem 0.75rem;
-  font-size: 0.75rem;
-  color: var(--app-accent);
-}
-
 .dashboard-hero__title {
-  margin-top: 0.75rem;
   font-size: 1.875rem;
   font-weight: 600;
   color: var(--app-text);
@@ -1837,6 +1930,12 @@ function statusClass(status) {
   margin-top: 0.25rem;
   font-size: 0.875rem;
   color: var(--app-text-muted);
+}
+
+.dashboard-stat-card__sub {
+  flex-wrap: wrap;
+  gap: .25rem .75rem;
+  font-size: .75rem;
 }
 
 .dashboard-mini-stat {

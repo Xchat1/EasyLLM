@@ -62,10 +62,13 @@ App 运行数据存放在：
 常见文件：
 
 ```text
+.env
 data/easyllm.db
 easyllm.log
 secret.key
 ```
+
+Antigravity OAuth 登录与 Token 刷新需要在此目录的 `.env` 中设置 `ANTIGRAVITY_OAUTH_CLIENT_SECRET`，可选设置 `ANTIGRAVITY_OAUTH_CLIENT_ID`。保存后重启 App。App 不会读取源码项目目录的 `.env`；进程环境变量优先于 `.env` 文件。建议将该文件权限设为 `0600`。
 
 这些运行数据不在 App Bundle 内，也不会被 `build-macos-app.sh` 拷贝进 release zip。不要将上述文件、导出备份或 Token JSON 提交到 Git。
 

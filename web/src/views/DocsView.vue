@@ -23,7 +23,7 @@
     </div>
 
     <!-- Quick Navigation Bar -->
-    <div class="rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-xl">
+    <div class="doc-navigation rounded-2xl border p-5">
       <div class="flex items-center justify-between mb-3.5">
         <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-2">
           <span class="w-2 h-2 rounded-full bg-blue-500"></span>
@@ -47,7 +47,7 @@
     <div class="space-y-6">
 
       <!-- Section 1: Overview -->
-      <div id="sec-overview" class="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6 shadow-xl doc-section">
+      <div id="sec-overview" class="doc-section rounded-2xl border p-5 sm:p-6">
         <h2 class="text-xl font-bold text-white mb-4 flex items-center gap-2.5">
           <span class="text-2xl">🎯</span> 产品简介
         </h2>
@@ -101,74 +101,82 @@
       </div>
 
       <!-- Section 2: Codex -->
-      <div id="sec-codex" class="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6 shadow-xl doc-section">
+      <div id="sec-codex" class="doc-section rounded-2xl border p-5 sm:p-6">
         <h2 class="text-xl font-bold text-white mb-2 flex items-center gap-2.5">
           <span class="text-2xl">🖥️</span> Codex 接入
         </h2>
         <p class="text-sm text-slate-300 mb-6">将 EasyLLM 作为 Codex 客户端 / Codex CLI 的代理，实现多账号轮询、本机配置注入和账号集合调度。</p>
 
         <!-- Supported Models -->
-        <div class="mb-6 p-4 rounded-xl border border-slate-800 bg-slate-950">
+        <div class="doc-models mb-6 p-4 rounded-xl border">
           <div class="flex items-center justify-between mb-3">
-            <h3 class="text-sm font-semibold text-white flex items-center gap-2">
-              <span>✨</span> 支持的 OpenAI / Codex 模型
+            <h3 class="doc-model-heading text-sm font-semibold flex items-center gap-2">
+              <span>✨</span> OpenAI / Codex 模型示例
             </h3>
-            <span class="text-xs text-blue-400 font-mono">GPT-6 & GPT-5.x</span>
+            <span class="doc-model-description text-xs font-mono">GPT-6.2 / GPT-6</span>
           </div>
+          <p class="doc-model-description text-xs mb-3">实际可用模型取决于上游和账号权限。</p>
           <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
-            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-700 transition-colors">
+            <div class="doc-model-card p-3 rounded-lg border transition-colors">
               <div class="flex items-center justify-between mb-1">
-                <span class="font-medium text-white text-xs">GPT-6 Astra</span>
-                <span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 font-mono">gpt-6-astra</span>
+                <span class="doc-model-name font-medium text-xs">GPT-6.2 Astra</span>
+                <span class="doc-model-id text-[10px] px-1.5 py-0.5 rounded font-mono">gpt-6.2-astra</span>
               </div>
-              <p class="text-[11px] text-slate-300">新一代旗舰模型，顶尖代码推理与综合能力</p>
+              <p class="doc-model-description text-xs leading-relaxed">GPT-6.2 旗舰推荐模型，默认文档示例模型</p>
             </div>
-            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-700 transition-colors">
+            <div class="doc-model-card p-3 rounded-lg border transition-colors">
               <div class="flex items-center justify-between mb-1">
-                <span class="font-medium text-white text-xs">GPT-6 Luna</span>
-                <span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono">gpt-6-luna</span>
+                <span class="doc-model-name font-medium text-xs">GPT-6.2 Sol</span>
+                <span class="doc-model-id text-[10px] px-1.5 py-0.5 rounded font-mono">gpt-6.2-sol</span>
               </div>
-              <p class="text-[11px] text-slate-300">新一代轻量高效模型，极快速度与低延迟响应</p>
+              <p class="doc-model-description text-xs leading-relaxed">GPT-6.2 主力编码模型，兼顾速度与质量</p>
             </div>
-            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-700 transition-colors">
+            <div class="doc-model-card p-3 rounded-lg border transition-colors">
               <div class="flex items-center justify-between mb-1">
-                <span class="font-medium text-white text-xs">GPT-5.6 Sol</span>
-                <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono">gpt-5.6-sol</span>
+                <span class="doc-model-name font-medium text-xs">GPT-6 Astra</span>
+                <span class="doc-model-id text-[10px] px-1.5 py-0.5 rounded font-mono">gpt-6-astra</span>
               </div>
-              <p class="text-[11px] text-slate-300">GPT-5.6 旗舰全功能模型，支持深度推理模式</p>
+              <p class="doc-model-description text-xs leading-relaxed">GPT-6 旗舰模型，顶尖代码推理与综合能力</p>
             </div>
-            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-700 transition-colors">
+            <div class="doc-model-card p-3 rounded-lg border transition-colors">
               <div class="flex items-center justify-between mb-1">
-                <span class="font-medium text-white text-xs">GPT-5.6 Terra</span>
-                <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono">gpt-5.6-terra</span>
+                <span class="doc-model-name font-medium text-xs">GPT-6.1 Sol</span>
+                <span class="doc-model-id text-[10px] px-1.5 py-0.5 rounded font-mono">gpt-6.1-sol</span>
               </div>
-              <p class="text-[11px] text-slate-300">GPT-5.6 平衡型主力模型，兼顾速度与质量</p>
+              <p class="doc-model-description text-xs leading-relaxed">主力模型，适合日常编码与复杂工程任务</p>
             </div>
-            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-700 transition-colors">
+            <div class="doc-model-card p-3 rounded-lg border transition-colors">
               <div class="flex items-center justify-between mb-1">
-                <span class="font-medium text-white text-xs">GPT-5.6 Luna</span>
-                <span class="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-mono">gpt-5.6-luna</span>
+                <span class="doc-model-name font-medium text-xs">GPT-6.1 Terra</span>
+                <span class="doc-model-id text-[10px] px-1.5 py-0.5 rounded font-mono">gpt-6.1-terra</span>
               </div>
-              <p class="text-[11px] text-slate-300">GPT-5.6 极速响应轻量模型，日常快速交互</p>
+              <p class="doc-model-description text-xs leading-relaxed">平衡型模型，适合常规工程与多轮对话</p>
+            </div>
+            <div class="doc-model-card p-3 rounded-lg border transition-colors">
+              <div class="flex items-center justify-between mb-1">
+                <span class="doc-model-name font-medium text-xs">GPT-6 Luna</span>
+                <span class="doc-model-id text-[10px] px-1.5 py-0.5 rounded font-mono">gpt-6-luna</span>
+              </div>
+              <p class="doc-model-description text-xs leading-relaxed">轻量高效模型，极快速度与低延迟响应</p>
             </div>
           </div>
         </div>
 
         <div class="space-y-4">
           <!-- Method 1 -->
-          <div class="p-4.5 bg-slate-800/80 border border-blue-500/40 rounded-xl">
+          <div class="p-4 bg-slate-800/80 border border-blue-500/40 rounded-xl">
             <div class="flex items-center gap-2 mb-2">
               <span class="px-2 py-0.5 bg-blue-500/20 text-blue-400 text-xs font-semibold rounded">推荐</span>
               <h3 class="text-sm font-semibold text-white">方式一：本地 API 服务调度</h3>
             </div>
-            <p class="text-xs text-slate-300 mb-3">在 OpenAI / Codex 页面导入 OAuth 账号后，打开"服务配置"，点击"启动并注入 Codex"，EasyLLM 会写入本机 Codex 配置并使用账号集合调度请求。</p>
+            <p class="text-xs text-slate-300 mb-3">在 OpenAI / Codex 页面可先点击「读取本机 Codex」导入当前 OAuth 授权；也可手动导入账号。随后打开"服务配置"，点击"启动并注入 Codex"，EasyLLM 会写入本机 Codex 配置并使用账号集合调度请求。</p>
             <div class="doc-code">
               <div class="doc-code-header">
                 <span>自动配置的 ~/.codex/config.toml</span>
                 <button @click="copyCurl('codex-oauth')" class="doc-code-copy">复制</button>
               </div>
               <pre>model_provider = "easyllm"
-model = "gpt-5.6-sol"
+model = "gpt-6.2-astra"
 
 [model_providers.easyllm]
 name = "EasyLLM API Service"
@@ -180,7 +188,7 @@ supports_websockets = false</pre>
           </div>
 
           <!-- Method 2 -->
-          <div class="p-4.5 bg-slate-800/60 border border-slate-700/60 hover:border-slate-600 transition-colors rounded-xl">
+          <div class="p-4 bg-slate-800/60 border border-slate-700/60 hover:border-slate-600 transition-colors rounded-xl">
             <h3 class="text-sm font-semibold text-white mb-2">方式二：OAuth 单账号切换</h3>
             <p class="text-xs text-slate-300 mb-3">在 OpenAI / Codex 页面添加 OAuth 账号后，点击账号卡片里的"切换"按钮即可写入 <code class="code">~/.codex/auth.json</code>。</p>
             <div class="doc-code">
@@ -193,7 +201,7 @@ supports_websockets = false</pre>
           </div>
 
           <!-- Method 3 -->
-          <div class="p-4.5 bg-slate-800/60 border border-slate-700/60 hover:border-slate-600 transition-colors rounded-xl">
+          <div class="p-4 bg-slate-800/60 border border-slate-700/60 hover:border-slate-600 transition-colors rounded-xl">
             <h3 class="text-sm font-semibold text-white mb-2">方式三：API Key 账号</h3>
             <p class="text-xs text-slate-300 mb-3">在 OpenAI / Codex 页面的「API 账号」标签添加自定义 provider、模型、Base URL 与 API Key，点击切换后写入 <code class="code">~/.codex/config.toml</code>。</p>
             <div class="doc-code">
@@ -202,7 +210,7 @@ supports_websockets = false</pre>
                 <button @click="copyCurl('api-account')" class="doc-code-copy">复制</button>
               </div>
               <pre>model_provider = "my-provider"
-model = "gpt-5.6-sol"
+model = "gpt-6.2-astra"
 
 [model_providers.my-provider]
 name = "my-provider"
@@ -212,7 +220,7 @@ wire_api = "responses"</pre>
           </div>
 
           <!-- Method 4 -->
-          <div class="p-4.5 bg-slate-800/60 border border-slate-700/60 hover:border-slate-600 transition-colors rounded-xl">
+          <div class="p-4 bg-slate-800/60 border border-slate-700/60 hover:border-slate-600 transition-colors rounded-xl">
             <h3 class="text-sm font-semibold text-white mb-2">方式四：Relay 第三方上游</h3>
             <p class="text-xs text-slate-300 mb-3">在 <router-link to="/relay" class="text-blue-400 hover:underline">Relay 配置</router-link> 页填写 DeepSeek、Mistral、OpenRouter、Kimi、Qwen、MiMo 等 OpenAI 兼容上游，点击「启动并注入 Codex」。EasyLLM 负责 Responses API → Chat Completions 协议转换，Codex 客户端 / Codex CLI 无需直连上游。</p>
             <div class="doc-code">
@@ -221,7 +229,7 @@ wire_api = "responses"</pre>
                 <button @click="copyCurl('codex-relay')" class="doc-code-copy">复制</button>
               </div>
               <pre>model_provider = "relay"
-model = "gpt-5.6-sol"
+model = "gpt-6.2-astra"
 
 [model_providers.relay]
 name = "EasyLLM Relay"
@@ -232,7 +240,7 @@ requires_openai_auth = false</pre>
           </div>
 
           <!-- Method 5 -->
-          <div class="p-4.5 bg-slate-800/60 border border-slate-700/60 hover:border-slate-600 transition-colors rounded-xl">
+          <div class="p-4 bg-slate-800/60 border border-slate-700/60 hover:border-slate-600 transition-colors rounded-xl">
             <h3 class="text-sm font-semibold text-white mb-2">方式五：代理池多账号均衡模式</h3>
             <p class="text-xs text-slate-300 mb-3">启用多个 OAuth 账号的"代理开关"，请求将按配置策略调度到账号池。</p>
             <div class="doc-code">
@@ -247,7 +255,7 @@ requires_openai_auth = false</pre>
       </div>
 
       <!-- Section 3: Antigravity -->
-      <div id="sec-antigravity" class="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6 shadow-xl doc-section">
+      <div id="sec-antigravity" class="doc-section rounded-2xl border p-5 sm:p-6">
         <h2 class="text-xl font-bold text-white mb-2 flex items-center gap-2.5">
           <span class="text-2xl">🚀</span> Google Antigravity 接入
         </h2>
@@ -256,13 +264,13 @@ requires_openai_auth = false</pre>
         </p>
 
         <div class="space-y-4">
-          <div class="p-4.5 bg-slate-800/80 border border-amber-500/40 rounded-xl">
+          <div class="p-4 bg-slate-800/80 border border-amber-500/40 rounded-xl">
             <div class="flex items-center gap-2 mb-2">
               <span class="px-2 py-0.5 bg-amber-500/20 text-amber-400 text-xs font-semibold rounded">快捷集成</span>
               <h3 class="text-sm font-semibold text-white">Google OAuth 授权登录与状态同步</h3>
             </div>
             <p class="text-xs text-slate-300 mb-3">
-              在 Antigravity 渠道页面点击右上角「OAuth 登录」，完成 Google 授权后账号自动入库并获取当前生效模型配额。点击「设为当前」可直接将激活凭证同步到本机 ~/.antigravity/ 及 agy CLI 环境。
+              已登录 agy CLI 时，可点击「读取本机 agy」只读导入当前 OAuth 授权；也可点击「OAuth 登录」完成新的 Google 授权。点击「设为当前」可将激活凭证同步到本机 ~/.antigravity/ 及 agy CLI 环境。
             </p>
             <div class="doc-code">
               <div class="doc-code-header">
@@ -299,7 +307,7 @@ agy doctor</pre>
       </div>
 
       <!-- Section 4: Cursor -->
-      <div id="sec-cursor" class="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6 shadow-xl doc-section">
+      <div id="sec-cursor" class="doc-section rounded-2xl border p-5 sm:p-6">
         <h2 class="text-xl font-bold text-white mb-2 flex items-center gap-2.5">
           <span class="text-2xl">⚡</span> Cursor 接入
         </h2>
@@ -336,7 +344,7 @@ agy doctor</pre>
       </div>
 
       <!-- Section 5: cURL -->
-      <div id="sec-curl" class="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6 shadow-xl doc-section">
+      <div id="sec-curl" class="doc-section rounded-2xl border p-5 sm:p-6">
         <h2 class="text-xl font-semibold text-white mb-4 flex items-center gap-2">
           <span class="text-2xl">📡</span> cURL 调用示例
         </h2>
@@ -354,7 +362,7 @@ agy doctor</pre>
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer YOUR_API_KEY" \
   -d '{
-    "model": "gpt-5.6-sol",
+    "model": "gpt-6.2-astra",
     "input": "写一个快速排序算法",
     "stream": true
   }'</pre>
@@ -387,7 +395,7 @@ agy doctor</pre>
       </div>
 
       <!-- Section 6: Python -->
-      <div id="sec-python" class="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6 shadow-xl doc-section">
+      <div id="sec-python" class="doc-section rounded-2xl border p-5 sm:p-6">
         <h2 class="text-xl font-semibold text-white mb-4 flex items-center gap-2">
           <span class="text-2xl">🐍</span> Python 调用
         </h2>
@@ -406,7 +414,7 @@ client = OpenAI(
 )
 
 response = client.responses.create(
-    model="gpt-5.6-sol",
+    model="gpt-6.2-astra",
     input="用 Python 写一个命令行参数解析示例",
 )
 
@@ -415,7 +423,7 @@ print(response.output_text)</pre>
       </div>
 
       <!-- Section 7: Quota -->
-      <div id="sec-quota" class="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6 shadow-xl doc-section">
+      <div id="sec-quota" class="doc-section rounded-2xl border p-5 sm:p-6">
         <h2 class="text-xl font-semibold text-white mb-4 flex items-center gap-2">
           <span class="text-2xl">📊</span> 配额查询机制
         </h2>
@@ -445,7 +453,7 @@ print(response.output_text)</pre>
       </div>
 
       <!-- Section 8: Import -->
-      <div id="sec-import" class="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6 shadow-xl doc-section">
+      <div id="sec-import" class="doc-section rounded-2xl border p-5 sm:p-6">
         <h2 class="text-xl font-semibold text-white mb-4 flex items-center gap-2">
           <span class="text-2xl">📦</span> 批量导入
         </h2>
@@ -508,7 +516,7 @@ print(response.output_text)</pre>
       </div>
 
       <!-- Section 9: Auth -->
-      <div id="sec-auth" class="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6 shadow-xl doc-section">
+      <div id="sec-auth" class="doc-section rounded-2xl border p-5 sm:p-6">
         <h2 class="text-xl font-semibold text-white mb-4 flex items-center gap-2">
           <span class="text-2xl">🔒</span> 代理池鉴权与负载策略
         </h2>
@@ -546,7 +554,7 @@ least_used         — 选择历史请求次数最少的账号</pre>
       </div>
 
       <!-- Section 10: FAQ -->
-      <div id="sec-faq" class="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6 shadow-xl doc-section">
+      <div id="sec-faq" class="doc-section rounded-2xl border p-5 sm:p-6">
         <h2 class="text-xl font-semibold text-white mb-4 flex items-center gap-2">
           <span class="text-2xl">❓</span> 常见问题与排错
         </h2>
@@ -598,15 +606,16 @@ const faqs = [
   { q: 'Token 过期了怎么办？', a: '在 OpenAI 账号列表中点击"刷新 Token"按钮，或使用"刷新所有 Token"一键刷新所有 OAuth 账号；刷新完成后会自动触发账号导出。' },
   { q: '配额查询显示 Forbidden', a: '该账号可能没有 Codex 访问权限（需要 ChatGPT Plus/Pro 订阅），或 Token 已失效。' },
   { q: '如何更改数据库位置？', a: '在设置 → 运行状态中修改 SQLite 数据库路径，保存后重启 EasyLLM 即可。' },
-  { q: 'EasyLLM 是否适合对公网开放？', a: '不适合。EasyLLM 面向本机 Codex / OpenAI / Antigravity / Cursor 编码对接，后端默认只监听 127.0.0.1 本地回环。' },
+  { q: 'EasyLLM 是否适合对公网开放？', a: '不适合。EasyLLM 面向本机 Codex / OpenAI / Antigravity / Cursor / Kiro 编码对接，后端默认只监听 127.0.0.1 本地回环。' },
   { q: '哪些文件不能提交或打进发布包？', a: '不要提交 .env、data/、auth/、exports/、backups/、Token/CPA JSON、数据库、日志、build/、web/dist/ 或 .codex/.agents 等本地助手目录。发布 zip 前请运行 scripts/check-release-archives.sh。' },
   { q: '5h 和 7d 配额是什么意思？', a: '5h 是短期会话限制，7d 是长期总量限制。在 OpenAI 页面点击"刷新配额"可查看最新使用情况。' },
   { q: 'Google Antigravity 渠道如何与 agy 命令行联动？', a: '在 Antigravity 渠道管理页面点击"设为当前"，EasyLLM 会自动将当前账号的 Token 写入本地配置，随后在终端直接执行 agy 命令即可使用该账号的额度。' },
+  { q: 'Kiro 渠道如何检测本地账号与一键切号？', a: '在 Kiro 渠道页面点击"检测本地"会自动读取 ~/.aws/sso/cache/kiro-auth-token.json（及 IdC 对应的 OIDC 客户端缓存）；点击"切换使用"会以 0600 权限原子写回本地 SSO 缓存，支持 Social 与 AWS Builder ID / IdC 自动续期。' },
 ]
 
 const curlSnippets = {
   'codex-oauth': `model_provider = "easyllm"
-model = "gpt-5.6-sol"
+model = "gpt-6.2-astra"
 
 [model_providers.easyllm]
 name = "EasyLLM API Service"
@@ -615,7 +624,7 @@ wire_api = "responses"
 requires_openai_auth = true
 supports_websockets = false`,
   'api-account': `model_provider = "my-provider"
-model = "gpt-5.6-sol"
+model = "gpt-6.2-astra"
 
 [model_providers.my-provider]
 name = "my-provider"
@@ -623,7 +632,7 @@ base_url = "https://api.example.com/v1"
 wire_api = "responses"`,
   'codex-pool': `chatgpt_base_url = "http://localhost:PORT"`,
   'codex-relay': `model_provider = "relay"
-model = "gpt-5.6-sol"
+model = "gpt-6.2-astra"
 
 [model_providers.relay]
 name = "EasyLLM Relay"
@@ -634,7 +643,7 @@ requires_openai_auth = false`,
   -H "Content-Type: application/json" \\
   -H "Authorization: Bearer YOUR_API_KEY" \\
   -d '{
-    "model": "gpt-5.6-sol",
+    "model": "gpt-6.2-astra",
     "input": "写一个快速排序算法",
     "stream": true
   }'`,
@@ -649,7 +658,7 @@ client = OpenAI(
 )
 
 response = client.responses.create(
-    model="gpt-5.6-sol",
+    model="gpt-6.2-astra",
     input="用 Python 写一个命令行参数解析示例",
 )
 
@@ -711,26 +720,53 @@ function scrollTo(id) {
 .docs-page {
   min-width: 0;
 }
+.doc-section,
+.doc-navigation {
+  background: var(--app-surface);
+  border-color: var(--app-border);
+}
 .doc-section {
   scroll-margin-top: 24px;
+}
+.doc-models {
+  background: var(--app-surface-muted);
+  border-color: var(--app-border);
+}
+.doc-model-card {
+  min-width: 0;
+  background: var(--app-surface-elevated);
+  border-color: var(--app-border-soft);
+}
+.doc-model-card:hover {
+  border-color: var(--app-border);
+}
+.doc-model-heading,
+.doc-model-name {
+  color: var(--app-text);
+}
+.doc-model-description,
+.doc-model-id {
+  color: var(--app-text-secondary);
+}
+.doc-model-id {
+  background: var(--app-control-bg);
 }
 .code {
   padding: 0.125rem 0.375rem;
   border-radius: 0.375rem;
   font-size: 0.75rem;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  background: rgba(59, 130, 246, 0.15);
-  color: #60a5fa;
-  border: 1px solid rgba(59, 130, 246, 0.25);
+  background: var(--app-control-bg);
+  color: var(--app-text);
+  border: 1px solid var(--app-border);
 }
 .doc-code {
   border-radius: 0.75rem;
   overflow: hidden;
   position: relative;
   max-width: 100%;
-  background: #080c14;
-  border: 1px solid rgba(51, 65, 85, 0.7);
-  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.5);
+  background: var(--app-surface-muted);
+  border: 1px solid var(--app-border);
   min-width: 0;
 }
 .doc-code-header {
@@ -740,9 +776,9 @@ function scrollTo(id) {
   padding: 0.5rem 1rem;
   font-size: 0.75rem;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  background: rgba(15, 23, 42, 0.9);
-  border-bottom: 1px solid rgba(51, 65, 85, 0.5);
-  color: #94a3b8;
+  background: var(--app-control-bg);
+  border-bottom: 1px solid var(--app-border);
+  color: var(--app-text-secondary);
 }
 .doc-code pre {
   padding: 0.875rem 1rem;
@@ -751,7 +787,7 @@ function scrollTo(id) {
   overflow-x: auto;
   white-space: pre;
   line-height: 1.6;
-  color: #e2e8f0;
+  color: var(--app-text);
   max-width: 100%;
   min-width: 0;
 }
@@ -762,15 +798,19 @@ function scrollTo(id) {
   font-size: 0.75rem;
   padding: 0.2rem 0.625rem;
   border-radius: 0.375rem;
-  transition: all 0.15s ease;
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(71, 85, 105, 0.5);
-  color: #cbd5e1;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+  background: var(--app-surface-elevated);
+  border: 1px solid var(--app-border);
+  color: var(--app-text-secondary);
   cursor: pointer;
 }
 .doc-code-copy:hover {
-  background: rgba(37, 99, 235, 0.8);
-  border-color: rgba(59, 130, 246, 0.8);
-  color: #ffffff;
+  background: var(--app-control-hover-bg);
+  border-color: var(--app-accent);
+  color: var(--app-text);
+}
+.doc-code-copy:focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: 2px;
 }
 </style>

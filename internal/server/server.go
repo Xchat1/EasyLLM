@@ -4,6 +4,7 @@ import (
 	"context"
 	"easyllm/config"
 	"easyllm/internal/handlers"
+	"easyllm/internal/httputil"
 	"easyllm/internal/models"
 	"easyllm/internal/proxy"
 	"easyllm/internal/storage"
@@ -32,6 +33,7 @@ type App struct {
 	openai       *handlers.OpenAIHandler
 	antigravity  *handlers.AntigravityHandler
 	cursor       *handlers.CursorHandler
+	kiro         *handlers.KiroHandler
 	settings     *handlers.SettingsHandler
 	codexProxy   *proxy.CodexProxy
 	openaiStore  *storage.OpenAIStorage
@@ -58,6 +60,7 @@ func New(cfg *config.Config) (*App, error) {
 	codexStore := storage.NewCodexStorage(db)
 	antigravityStore := storage.NewAntigravityStorage(db)
 	cursorStore := storage.NewCursorStorage(db)
+	kiroStore := storage.NewKiroStorage(db)
 	// Load persisted settings into config
 	loadPersistedSettings(cfg)
 
@@ -78,12 +81,14 @@ func New(cfg *config.Config) (*App, error) {
 		openai:       handlers.NewOpenAIHandler(openaiStore, codexStore),
 		antigravity:  handlers.NewAntigravityHandler(antigravityStore),
 		cursor:       handlers.NewCursorHandler(cursorStore),
+		kiro:         handlers.NewKiroHandler(kiroStore),
 		settings:     handlers.NewSettingsHandler(),
 		codexProxy:   codexProxy,
 		openaiStore:  openaiStore,
 		relayHandler: proxy.NewRelayHandler(nil),
 		client: &http.Client{
 			Transport: &http.Transport{
+				Proxy: httputil.DynamicProxyFromConfig,
 				DialContext: (&net.Dialer{
 					Timeout:   30 * time.Second,
 					KeepAlive: 30 * time.Second,
@@ -144,6 +149,7 @@ func (a *App) setupRouter() {
 	a.openai.RegisterRoutes(protected)
 	a.antigravity.RegisterRoutes(protected)
 	a.cursor.RegisterRoutes(protected)
+	a.kiro.RegisterRoutes(protected)
 	a.settings.RegisterRoutes(protected)
 
 	// Legacy API endpoint (compatible with original ATM API)
@@ -366,7 +372,7 @@ func (a *App) proxyV1Request(c *gin.Context) {
 		upstreamURL += "?" + q
 	}
 
-	req, err := http.NewRequest(c.Request.Method, upstreamURL, c.Request.Body)
+	req, err := http.NewRequestWithContext(c.Request.Context(), c.Request.Method, upstreamURL, c.Request.Body)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": gin.H{"message": "Failed to create upstream request", "type": "internal_error"},
@@ -588,26 +594,29 @@ func (a *App) Run() error {
 func loadPersistedSettings(cfg *config.Config) {
 	settings := storage.GetAllSettings()
 
+	proxyCfg := cfg.GetProxy()
 	if v, ok := settings["proxy_enabled"]; ok {
-		cfg.Proxy.Enabled = v == "true"
+		proxyCfg.Enabled = v == "true"
 	}
 	if v, ok := settings["proxy_host"]; ok && v != "" {
-		cfg.Proxy.Host = v
+		proxyCfg.Host = v
 	}
 	if v, ok := settings["proxy_port"]; ok && v != "" {
 		if port := parseInt(v); port > 0 {
-			cfg.Proxy.Port = port
+			proxyCfg.Port = port
 		}
 	}
 	if v, ok := settings["proxy_username"]; ok {
-		cfg.Proxy.Username = v
+		proxyCfg.Username = v
 	}
 	if v, ok := settings["proxy_password"]; ok {
-		cfg.Proxy.Password = v
+		proxyCfg.Password = v
 	}
+	cfg.SetProxy(proxyCfg)
 
+	ipBlacklistCfg := cfg.GetIPBlacklist()
 	if v, ok := settings["ip_blacklist_enabled"]; ok {
-		cfg.IPBlacklist.Enabled = v == "true"
+		ipBlacklistCfg.Enabled = v == "true"
 	}
 	if v, ok := settings["ip_blacklist"]; ok && v != "" {
 		ips := strings.Split(v, ",")
@@ -618,8 +627,9 @@ func loadPersistedSettings(cfg *config.Config) {
 				cleaned = append(cleaned, ip)
 			}
 		}
-		cfg.IPBlacklist.IPs = cleaned
+		ipBlacklistCfg.IPs = cleaned
 	}
+	cfg.SetIPBlacklist(ipBlacklistCfg)
 }
 
 func maskEmail(email string) string {
@@ -688,13 +698,18 @@ func ipBlacklistMiddleware(cfg *config.Config) gin.HandlerFunc {
 		if currentCfg == nil {
 			currentCfg = config.Get()
 		}
-		if currentCfg == nil || !currentCfg.IPBlacklist.Enabled || len(currentCfg.IPBlacklist.IPs) == 0 {
+		if currentCfg == nil {
+			c.Next()
+			return
+		}
+		ipBlacklist := currentCfg.GetIPBlacklist()
+		if !ipBlacklist.Enabled || len(ipBlacklist.IPs) == 0 {
 			c.Next()
 			return
 		}
 
 		clientIP := c.ClientIP()
-		for _, blockedIP := range currentCfg.IPBlacklist.IPs {
+		for _, blockedIP := range ipBlacklist.IPs {
 			if blockedIP == clientIP {
 				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 					"error": gin.H{

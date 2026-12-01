@@ -2,7 +2,7 @@ package models
 
 import "time"
 
-const AppVersion = "2.0.2"
+const AppVersion = "2.0.3"
 const AppGitRepo = "https://github.com/Xchat1/EasyLLM"
 
 // AppSettings stores application settings in the database
