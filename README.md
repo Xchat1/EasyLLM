@@ -5,6 +5,18 @@ EasyLLM 是一个轻量级 AI 编码账号管理与本地代理对接工具（�
 [![GitHub](https://img.shields.io/badge/GitHub-EasyLLM-blue?logo=github)](https://github.com/Xchat1/EasyLLM)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](./LICENSE)
 
+## 界面预览
+
+### 账号与额度
+
+图中使用演示数据，展示多渠道账号的配额、重置周期和启用状态。
+
+![总览页按渠道列出账号，展示剩余额度、重置时间和当前生效状态](./docs/screenshots/account-quotas.png)
+
+### 开发者手册
+
+![开发者手册的快速导航、产品简介和 Codex 接入说明](./docs/screenshots/developer-guide.png)
+
 ## 核心能力
 
 - **多平台凭据管理**：统一管理 OpenAI / Codex（OAuth & API Key）、Antigravity、Cursor 与 Kiro 账号凭据与本地 CLI / IDE 环境。
@@ -111,14 +123,14 @@ open build/macos/EasyLLM.app
 生成 macOS Release zip：
 
 ```bash
-./scripts/build-macos-app.sh --package --version 2.0.3
-./scripts/check-release-archives.sh build/release/EasyLLM-2.0.3-macos-*.zip
+./scripts/build-macos-app.sh --package --version 2.0.4
+./scripts/check-release-archives.sh build/release/EasyLLM-2.0.4-macos-*.zip
 ```
 
 Windows Release zip 由 Windows / PowerShell 环境执行：
 
 ```powershell
-.\scripts\package-windows.ps1 -Version 2.0.3 -Arch amd64
+.\scripts\package-windows.ps1 -Version 2.0.4 -Arch amd64
 ```
 
 发布包生成后建议执行仓库内置隐私扫描脚本，确认 zip 中没有 `.env`、数据库、Token JSON、日志或本地助手配置等私有文件。

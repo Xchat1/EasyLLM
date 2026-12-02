@@ -88,6 +88,7 @@ logs/
 scratch/
 # Local account screenshots are not publishable assets.
 /总览.png
+/codex.png
 *.log
 *.bak
 *.backup

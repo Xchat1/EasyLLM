@@ -11,15 +11,15 @@
 Release zip：
 
 ```bash
-./scripts/build-macos-app.sh --package --version 2.0.0
-./scripts/check-release-archives.sh build/release/EasyLLM-2.0.0-macos-*.zip
+./scripts/build-macos-app.sh --package --version 2.0.4
+./scripts/check-release-archives.sh build/release/EasyLLM-2.0.4-macos-*.zip
 ```
 
 构建产物：
 
 ```text
 build/macos/EasyLLM.app
-build/release/EasyLLM-2.0.0-macos-<arch>.zip
+build/release/EasyLLM-2.0.4-macos-<arch>.zip
 ```
 
 启动：

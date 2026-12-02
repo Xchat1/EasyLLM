@@ -50,6 +50,10 @@ Copy-Item ".env.example" $workDir
 Copy-Item "README.md" $workDir
 Copy-Item "LICENSE" $workDir
 
+$screenshotsDir = Join-Path $workDir "docs/screenshots"
+New-Item -ItemType Directory -Force $screenshotsDir | Out-Null
+Copy-Item "docs/screenshots/account-quotas.png", "docs/screenshots/developer-guide.png" $screenshotsDir
+
 $scriptsDir = Join-Path $workDir "scripts"
 New-Item -ItemType Directory -Force $scriptsDir | Out-Null
 Copy-Item "scripts/start.bat" $scriptsDir

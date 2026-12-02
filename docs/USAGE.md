@@ -118,7 +118,7 @@ requires_openai_auth = false
 
 详细说明见 [Codex Relay 集成说明](./CODEX_RELAY_INTEGRATION.md)。
 
-![Codex CLI 接入效果](../codex.png)
+接入后，可在[账号与额度预览](../README.md#账号与额度)中查看当前生效账号和剩余额度。
 
 ## 4. 本地代理 API
 

@@ -77,8 +77,8 @@ open build/macos/EasyLLM.app
 生成 macOS Release zip：
 
 ```bash
-./scripts/build-macos-app.sh --package --version 2.0.3
-./scripts/check-release-archives.sh build/release/EasyLLM-2.0.3-macos-*.zip
+./scripts/build-macos-app.sh --package --version 2.0.4
+./scripts/check-release-archives.sh build/release/EasyLLM-2.0.4-macos-*.zip
 ```
 
 ### Windows Release
@@ -86,13 +86,13 @@ open build/macos/EasyLLM.app
 在 Windows / PowerShell 环境执行：
 
 ```powershell
-.\scripts\package-windows.ps1 -Version 2.0.3 -Arch amd64
+.\scripts\package-windows.ps1 -Version 2.0.4 -Arch amd64
 ```
 
 产物：
 
 ```text
-build/release/EasyLLM-2.0.3-windows-amd64.zip
+build/release/EasyLLM-2.0.4-windows-amd64.zip
 ```
 
 ## 本地配置
@@ -178,21 +178,21 @@ cd web && npm run build
 如需发布 macOS App：
 
 ```bash
-./scripts/build-macos-app.sh --package --version 2.0.3
-./scripts/check-release-archives.sh build/release/EasyLLM-2.0.3-macos-*.zip
+./scripts/build-macos-app.sh --package --version 2.0.4
+./scripts/check-release-archives.sh build/release/EasyLLM-2.0.4-macos-*.zip
 ```
 
 如需发布 Windows zip：
 
 ```powershell
-.\scripts\package-windows.ps1 -Version 2.0.3 -Arch amd64
+.\scripts\package-windows.ps1 -Version 2.0.4 -Arch amd64
 ```
 
 GitHub Release 自动打包：
 
 ```bash
-git tag -a v2.0.3 -m "v2.0.3"
-git push origin v2.0.3
+git tag -a v2.0.4 -m "v2.0.4"
+git push origin v2.0.4
 ```
 
 `.github/workflows/release.yml` 会构建并上传：

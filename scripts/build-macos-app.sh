@@ -12,7 +12,7 @@ APP_DIR="${BUILD_DIR}/${APP_NAME}.app"
 CONTENTS_DIR="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
-VERSION="${EASYLLM_VERSION:-2.0.3}"
+VERSION="${EASYLLM_VERSION:-2.0.4}"
 PACKAGE_RELEASE=0
 PACKAGE_ARCH="${EASYLLM_PACKAGE_ARCH:-}"
 export GOCACHE="${GOCACHE:-${BUILD_DIR}/go-cache}"
@@ -176,7 +176,7 @@ if [[ "${PACKAGE_RELEASE}" == "1" ]]; then
   mkdir -p "${RELEASE_DIR}"
   rm -f "${ZIP_PATH}"
   echo "→ 生成 release zip"
-  ditto -c -k --sequesterRsrc --keepParent "${APP_DIR}" "${ZIP_PATH}"
+  ditto -c -k --norsrc --noqtn --keepParent "${APP_DIR}" "${ZIP_PATH}"
   echo "Package: ${ZIP_PATH}"
 fi
 

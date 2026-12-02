@@ -83,7 +83,6 @@ scan_text_file() {
     [ -z "$match" ] && continue
     if ! is_placeholder_match "$match"; then
       echo "release privacy check failed: secret-like token in $archive:$rel" >&2
-      echo "  match: ${match:0:120}" >&2
       hit=1
       break
     fi
@@ -97,7 +96,6 @@ scan_text_file() {
     [ -z "$match" ] && continue
     if ! is_placeholder_match "$match"; then
       echo "release privacy check failed: credential assignment in $archive:$rel" >&2
-      echo "  match: ${match:0:120}" >&2
       hit=1
       break
     fi
