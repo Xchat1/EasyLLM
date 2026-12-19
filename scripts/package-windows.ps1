@@ -5,7 +5,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$env:GOTOOLCHAIN = "go1.26.10"
+$env:GOTOOLCHAIN = "go1.26.12"
 
 $rootDir = Split-Path -Parent $PSScriptRoot
 Set-Location $rootDir

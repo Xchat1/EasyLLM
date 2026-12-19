@@ -2,8 +2,8 @@
 
 ## 环境要求
 
-- Go 1.26+（仓库 `.go-version` 锁定 `1.26.10`）
-- Node.js 22+（仓库 `.nvmrc` 锁定 `22.23.4`）
+- Go 1.26+（仓库 `.go-version` 锁定 `1.26.12`）
+- Node.js 22+（仓库 `.nvmrc` 锁定 `22.24.0`）
 - `gcc` 或等价 C 编译工具链（SQLite CGO 依赖）
 - macOS App 打包需要 `swiftc`（可选）
 - Windows Release 打包需要 PowerShell、Node.js、Go 和可用的 CGO 编译工具链
